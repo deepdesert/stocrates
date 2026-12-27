@@ -11,7 +11,6 @@ use super::{Ai, Message, Who, say};
 use iced::widget::text::Wrapping;
 use iced::widget::{Space, center, column, container, row, text};
 use iced::{Background, Center, Element, Fill, Padding, Theme, border};
-use std::collections::BTreeMap;
 use std::time::Duration;
 use stocrates_ai::ask;
 use stocrates_ai::ask::skills::Skill;
@@ -43,12 +42,8 @@ pub struct About<'a> {
 /// The app's own tools, as a program that runs beside the agent's. It speaks of
 /// one portfolio only.
 pub fn desk(paths: &Paths, portfolio: &str) -> Tools {
-    let home = paths.root().display().to_string();
-    Tools {
-        program: std::env::current_exe().unwrap_or_default(),
-        words: ["tools", "--id", portfolio].map(str::to_string).to_vec(),
-        environment: BTreeMap::from([("STOCRATES_HOME".to_string(), home)]),
-    }
+    let command = std::env::current_exe().unwrap_or_default();
+    stocrates_ai::tools(command, paths, Some(portfolio))
 }
 
 /// A program in the pop-up button, by its name.

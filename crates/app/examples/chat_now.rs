@@ -14,7 +14,6 @@
 //! are asked about by accident.
 
 use futures_util::StreamExt;
-use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -22,7 +21,7 @@ use stocrates_ai::ask::briefing::briefing;
 use stocrates_ai::ask::skills::Skills;
 use stocrates_ai::chat::{Ask, Said, Setup, Tools, open};
 use stocrates_ai::insights::{self, Came};
-use stocrates_ai::{Provider, Tool, find};
+use stocrates_ai::{PERSON, Provider, Tool, app, here, tools};
 use stocrates_core::Paths;
 use time::OffsetDateTime;
 
@@ -45,9 +44,7 @@ async fn main() {
         return;
     };
     let paths = Paths::under(&home);
-    let path = std::env::var_os("PATH");
-    let file = find(provider, path.as_deref(), std::env::home_dir().as_deref());
-    let Some(file) = file else {
+    let Some(file) = here(provider) else {
         eprintln!("{} is not on this Mac.", provider.program_title());
         return;
     };
@@ -56,26 +53,20 @@ async fn main() {
         .ok()
         .and_then(|me| Some(me.parent()?.parent()?.join("stocrates")))
         .unwrap_or_default();
-    let home = home.display().to_string();
-    let tools = Tools {
-        program,
-        words: vec!["tools".to_string()],
-        environment: BTreeMap::from([("STOCRATES_HOME".to_string(), home)]),
-    };
+    let tools = tools(program, &paths, None);
     if search {
-        let tool = Tool::new(provider, file, &paths, None);
+        let tool = Tool::new(provider, file, &app(&paths), None);
         look_for_insights(tool, tools, &paths).await;
         return;
     }
     let setup = Setup {
         briefing: briefing(&Skills::load(&paths), OffsetDateTime::now_utc()),
-        tools,
-        model: None,
-        earlier: Vec::new(),
-        form: None,
+        person: PERSON.to_string(),
+        tools: Some(tools),
+        ..Setup::default()
     };
     let (ask, asks) = tokio::sync::mpsc::unbounded_channel();
-    let tool = Tool::new(provider, file, &paths, None);
+    let tool = Tool::new(provider, file, &app(&paths), None);
     let mut heard = Box::pin(open(tool, setup, asks));
     for question in questions {
         println!("\n>>> {question}\n");

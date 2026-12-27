@@ -4862,6 +4862,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "mentat"
+version = "0.1.0"
+source = "git+https://github.com/deepdesert/crates?tag=mentat-v0.1.0#b5cc3a38fb69a63a433be49a9256c10d44429f34"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "time",
+ "time-tz",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "metal"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7652,6 +7667,7 @@ name = "stocrates-ai"
 version = "0.1.0"
 dependencies = [
  "futures-util",
+ "mentat",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -7659,9 +7675,7 @@ dependencies = [
  "stocrates-core",
  "tempfile",
  "time",
- "time-tz",
  "tokio",
- "url",
  "uuid",
 ]
 

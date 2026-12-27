@@ -507,7 +507,7 @@ mod tests {
         let paths = Paths::under(home.join("app"));
         let with = |name: &str, script: &str| {
             let file = made_up(&home.join(name), script);
-            Tool::new(Provider::Claude, file, &paths, None)
+            Tool::new(Provider::Claude, file, &stocrates_ai::app(&paths), None)
         };
         let saying = |name: &str, login: &str, code: u8| {
             let script = format!(

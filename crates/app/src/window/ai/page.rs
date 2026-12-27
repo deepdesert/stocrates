@@ -19,8 +19,7 @@ pub const NAME: &str = "account-name";
 pub const ABOUT: &str = "The AI features run Claude Code or Codex, the programs on this Mac, with the account you \
      choose here. Each account you add gets a folder of its own, so the login you use outside this \
      app stays as it is. You sign in on the maker's page: this app never sees your password or \
-     your login. Of Antigravity it only shows the quota, because Google lets no other app get \
-     its answers from there.";
+     your login. Of Antigravity it only shows the quota so far.";
 
 impl Ai {
     pub fn page<'a>(&'a self, skin: Skin) -> Element<'a, Window> {

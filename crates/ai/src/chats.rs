@@ -96,15 +96,15 @@ impl Conversation {
     pub fn lines(&self) -> Vec<Line> {
         let mut lines: Vec<Line> = Vec::new();
         for entry in &self.entries {
-            let by_investor = entry.by == By::Investor;
-            if !by_investor && entry.text.trim().is_empty() {
-                if lines.last().is_some_and(|l| l.by_investor) {
+            let by_person = entry.by == By::Investor;
+            if !by_person && entry.text.trim().is_empty() {
+                if lines.last().is_some_and(|l| l.by_person) {
                     lines.pop();
                 }
                 continue;
             }
             lines.push(Line {
-                by_investor,
+                by_person,
                 text: entry.text.clone(),
             });
         }

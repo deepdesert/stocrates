@@ -405,7 +405,7 @@ esac"#;
         let root = tempfile::tempdir().unwrap();
         let paths = paths(&root);
         let file = made_up(root.path(), Provider::Claude, claude);
-        let tool = Tool::new(Provider::Claude, file, &paths, None);
+        let tool = Tool::new(Provider::Claude, file, &crate::app(&paths), None);
         let plugin = Plugin::of(&Skills::load(&paths));
         assert_eq!(installed(&tool).await, Some(None));
         install(&tool, &plugin, &paths).await.unwrap();
@@ -426,7 +426,12 @@ esac"#;
             "Claude Code did not install the plugin. It said: Not allowed here"
         );
         // One that is not there does not answer.
-        let gone = Tool::new(Provider::Codex, "/nowhere/codex".into(), &paths, None);
+        let gone = Tool::new(
+            Provider::Codex,
+            "/nowhere/codex".into(),
+            &crate::app(&paths),
+            None,
+        );
         assert_eq!(installed(&gone).await, None);
         assert!(install(&gone, &plugin, &paths).await.is_err());
         assert!(remove(&gone).await.is_err());

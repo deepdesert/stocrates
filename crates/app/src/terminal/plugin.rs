@@ -110,7 +110,7 @@ pub async fn answer(typed: &ArgMatches, paths: &Paths, here: &Here) -> Result<St
             let _ = writeln!(said, "{name}: not on this Mac");
             continue;
         };
-        let tool = Tool::new(provider, file, paths, None);
+        let tool = Tool::new(provider, file, &stocrates_ai::app(paths), None);
         let done = match what {
             "install" => plugin::install(&tool, &plugin, paths).await,
             "remove" => plugin::remove(&tool).await,

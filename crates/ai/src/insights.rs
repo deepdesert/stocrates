@@ -8,7 +8,7 @@
 //! the page says how many were, and why.
 
 use super::chat::{self, Ask, Said, Setup, Step, Tools};
-use super::{Provider, Tool};
+use super::{PERSON, Provider, Tool};
 use crate::ask::skills::{INSIGHTS, Skills};
 use crate::ask::{briefing, told};
 use futures_util::{Stream, StreamExt, stream};
@@ -610,10 +610,10 @@ pub fn seek(
     let by = tool.provider();
     let setup = Setup {
         briefing: briefing::for_insights(skills, OffsetDateTime::now_utc()),
-        tools,
-        model: None,
-        earlier: Vec::new(),
+        person: PERSON.to_string(),
+        tools: Some(tools),
         form: Some(form()),
+        ..Setup::default()
     };
     let (ask, asks) = unbounded_channel();
     let _ = ask.send(Ask::Question(request(skills)));
@@ -934,18 +934,14 @@ while read -r line; do
   esac
 done"##;
         let (_kept, table) = table().await;
-        let tools = || Tools {
-            program: "/nowhere/stocrates".into(),
-            words: vec!["tools".to_string()],
-            environment: std::collections::BTreeMap::new(),
-        };
+        let tools = |paths: &Paths| crate::tools("/nowhere/stocrates".into(), paths, None);
         for (provider, script) in [(Provider::Claude, claude), (Provider::Codex, codex)] {
             let root = tempfile::tempdir().unwrap();
             let paths = Paths::under(root.path().join("app"));
             let file = made_up(root.path(), provider, script);
-            let tool = Tool::new(provider, file, &paths, Some("one"));
+            let tool = Tool::new(provider, file, &crate::app(&paths), Some("one"));
             let skills = Skills::load(&paths);
-            let search = seek(tool, tools(), &skills, table.clone(), Vec::new());
+            let search = seek(tool, tools(&paths), &skills, table.clone(), Vec::new());
             let came: Vec<Came> = search.collect().await;
             let asked = Step::Asked {
                 name: "history".to_string(),
@@ -971,8 +967,19 @@ done"##;
         // Without the program it says so.
         let root = tempfile::tempdir().unwrap();
         let paths = Paths::under(root.path());
-        let tool = Tool::new(Provider::Codex, "/nowhere/codex".into(), &paths, None);
-        let search = seek(tool, tools(), &Skills::load(&paths), table, Vec::new());
+        let tool = Tool::new(
+            Provider::Codex,
+            "/nowhere/codex".into(),
+            &crate::app(&paths),
+            None,
+        );
+        let search = seek(
+            tool,
+            tools(&paths),
+            &Skills::load(&paths),
+            table,
+            Vec::new(),
+        );
         let came: Vec<Came> = search.collect().await;
         assert!(
             matches!(&came[..], [Came::Failed(why)] if why.contains("could not be started")),

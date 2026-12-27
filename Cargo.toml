@@ -15,6 +15,7 @@ publish = false
 stocrates-core = { path = "crates/core" }
 stocrates-sources = { path = "crates/sources" }
 stocrates-ai = { path = "crates/ai" }
+mentat = { git = "https://github.com/deepdesert/crates", tag = "mentat-v0.1.0" }
 icing = { git = "https://github.com/deepdesert/crates", tag = "icing-v0.1.0", features = ["menu"] }
 iced = { version = "0.14", features = ["tokio", "canvas", "svg", "markdown"] }
 # For the tests only: it presses the buttons of a view without a window.
@@ -32,7 +33,6 @@ sha2 = "0.11"
 directories = "6.0"
 thiserror = "2.0"
 reqwest = { version = "0.13", default-features = false, features = ["default-tls", "json"] }
-url = "2.5"
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
 futures-util = "0.3"
 base64 = "0.22"

@@ -125,15 +125,9 @@ impl Paths {
         self.root.join("ai-accounts.json")
     }
 
-    /// What belongs to one of those accounts, by whose program it is for and
-    /// the name of its folder.
-    pub fn ai_folder(&self, provider: &str, name: &str) -> PathBuf {
-        self.root.join("ai").join(provider).join(name)
-    }
-
-    /// The folder that the program keeps that account's login for.
-    pub fn ai_home(&self, provider: &str, name: &str) -> PathBuf {
-        self.ai_folder(provider, name).join("home")
+    /// What belongs to those accounts, a folder for each.
+    pub fn ai_dir(&self) -> PathBuf {
+        self.root.join("ai")
     }
 
     /// Where the AI programs are started. It is always empty.

@@ -678,7 +678,8 @@ mod tests {
         page.link = link::place(&root.path().join("home"));
         page.program = root.path().join("stocrates");
         let programs = [Provider::Claude, Provider::Codex];
-        let tools = programs.map(|p| Tool::new(p, "/nowhere".into(), &paths, None));
+        let tools =
+            programs.map(|p| Tool::new(p, "/nowhere".into(), &stocrates_ai::app(&paths), None));
         assert_eq!(page.opened(tools.into()).units(), 2);
         page
     }

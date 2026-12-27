@@ -239,8 +239,8 @@ whom they are signed in as and how much of each plan is used.
     approve it there. Each has a folder of its own inside the app's folder,
     where Codex keeps its login. Removing it signs that login out and deletes
     the folder.
-*   **Antigravity.** The app only shows its quota. Google does not let another
-    app get its answers from there.
+*   **Antigravity.** The app only shows its quota so far. It cannot answer here
+    yet.
 *   **The app sees no password and no login.** The programs do the signing in.
 *   **The quotas** are asked for when the app starts, every 15 minutes while it
     is open, and when you look at the accounts. Asking costs nothing.
@@ -374,12 +374,13 @@ The code is in four crates:
 | ----- | ------------- |
 | `crates/core` | Holdings, portfolios, figures and imports. It has no network library, so it cannot send anything anywhere. |
 | `crates/sources` | Yahoo, Tiingo and Hyperliquid, and the keys that some of them need. |
-| `crates/ai` | Claude Code and Codex: accounts, quotas, chat, insights, skills and the questions they may ask. |
+| `crates/ai` | What Claude Code and Codex are asked and told: insights, chats, skills and the questions they may ask. |
 | `crates/app` | The window, the command and the Doctor. |
 
-The look of the window is a crate of its own,
-[icing](https://github.com/deepdesert/crates/tree/main/icing), which other apps
-can use too.
+Two parts are crates of their own, which other apps can use too:
+[icing](https://github.com/deepdesert/crates/tree/main/icing), the look of the
+window, and [mentat](https://github.com/deepdesert/crates/tree/main/mentat), which
+runs Claude Code and Codex and knows their accounts and quotas.
 
 ```sh
 cargo run --release -p stocrates

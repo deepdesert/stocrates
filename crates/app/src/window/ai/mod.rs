@@ -184,19 +184,15 @@ pub struct Ai {
 /// signs in with Claude Code itself, and the app uses that login.
 fn adds(provider: Provider) -> bool {
     match provider {
-        Provider::Claude => cfg!(any(test, feature = "claude-accounts")),
-        other => other.keeps_accounts(),
+        Provider::Claude => cfg!(test) || provider.signs_in(),
+        other => other.signs_in(),
     }
 }
 
 /// Looks for the programs on this Mac.
 fn find() -> Programs {
-    let path = std::env::var_os("PATH");
-    let home = std::env::home_dir();
-    Provider::ALL
-        .into_iter()
-        .filter_map(|p| Some((p, core::find(p, path.as_deref(), home.as_deref())?)))
-        .collect()
+    let place = |provider| Some((provider, core::here(provider)?));
+    Provider::ALL.into_iter().filter_map(place).collect()
 }
 
 impl Ai {
@@ -207,7 +203,7 @@ impl Ai {
             programs: given.clone().unwrap_or_else(find),
             given,
             versions: BTreeMap::new(),
-            accounts: Accounts::load(paths),
+            accounts: Accounts::load(&core::app(paths)),
             known: BTreeMap::new(),
             signing_in: None,
             run: 0,
@@ -219,6 +215,11 @@ impl Ai {
             with: prefs::answers(paths),
             failure: None,
         }
+    }
+
+    /// The app as the programs know it.
+    fn app(&self) -> core::App {
+        core::app(&self.paths)
     }
 
     /// The login of a program that the app uses.
@@ -241,11 +242,11 @@ impl Ai {
     /// Asks about the logins in use, which the quotas in the bar are of, and
     /// clears away what an earlier sign-in left behind.
     pub fn start(&mut self) -> Task<Window> {
-        let swept = accounts::left_over(&self.paths, OffsetDateTime::now_utc());
+        let swept = accounts::left_over(&self.app(), OffsetDateTime::now_utc());
         let swept = swept.into_iter().filter_map(|(provider, folder)| {
             // Without the program a login that is in it could not be signed out.
             let file = self.programs.get(&provider)?.clone();
-            let gone = core::discard(provider, Some(file), self.paths.clone(), folder, true);
+            let gone = core::discard(provider, Some(file), self.app(), folder, true);
             Some(Task::perform(gone, |_| say(Message::Swept)))
         });
         let swept = Task::batch(swept);
@@ -266,9 +267,10 @@ impl Ai {
     /// The programs that take a plugin, each with the settings it has outside
     /// the app.
     pub fn outside(&self) -> Vec<Tool> {
+        let app = self.app();
         let programs = self.programs.iter().filter(|(p, _)| p.can_answer());
         programs
-            .map(|(p, file)| Tool::new(*p, file.clone(), &self.paths, None))
+            .map(|(p, file)| Tool::new(*p, file.clone(), &app, None))
             .collect()
     }
 
@@ -288,7 +290,7 @@ impl Ai {
             Some(id) => Some(self.accounts.get(id)?.folder.as_str()),
             None => None,
         };
-        Some(Tool::new(who.provider, file, &self.paths, folder))
+        Some(Tool::new(who.provider, file, &self.app(), folder))
     }
 
     /// Whether the panel is open.
@@ -396,15 +398,15 @@ impl Ai {
     }
 
     fn save(&mut self) {
-        if let Err(failure) = self.accounts.save(&self.paths) {
-            self.failure = Some(failure);
+        if let Err(error) = self.accounts.save(&self.app()) {
+            self.failure = Some(Failure::storage(error.to_string()));
         }
     }
 
     /// Takes a folder away, with its login when it has one.
     fn discard(&self, provider: Provider, folder: String, signed_in: bool) -> Task<Window> {
         let file = self.programs.get(&provider).cloned();
-        let gone = core::discard(provider, file, self.paths.clone(), folder, signed_in);
+        let gone = core::discard(provider, file, self.app(), folder, signed_in);
         Task::perform(gone, move |gone| say(Message::Removed(provider, gone)))
     }
 
@@ -419,9 +421,8 @@ impl Ai {
         self.run += 1;
         let run = self.run;
         let folder = accounts::new_folder();
-        let tool = Tool::new(provider, file, &self.paths, Some(&folder));
-        let helper = sign_in::helper_at(&self.paths.ai_folder(provider.as_str(), &folder));
-        let (task, handle) = Task::stream(sign_in::sign_in(tool, helper))
+        let tool = Tool::new(provider, file, &self.app(), Some(&folder));
+        let (task, handle) = Task::stream(sign_in::sign_in(tool))
             .map(move |step| say(Message::Step(run, step)))
             .abortable();
         self.signing_in = Some(SigningIn {
@@ -866,7 +867,7 @@ pub(super) mod tests {
         assert_eq!(ai.in_use(CLAUDE), first);
         assert_eq!(ai.standing(&first), Standing::SignedIn);
         // The next start knows both.
-        assert_eq!(Accounts::load(&ai.paths), ai.accounts);
+        assert_eq!(Accounts::load(&ai.app()), ai.accounts);
 
         // A second account does not take the place of one that works.
         let second = add(&mut ai, CLAUDE, "b@example.com");
@@ -1009,7 +1010,7 @@ pub(super) mod tests {
         let _ = ai.update(Message::AskRemove(id));
         // Its folder goes, and the login outside the app is asked about.
         assert_eq!(ai.update(Message::Remove).units(), 2);
-        assert_eq!(Accounts::load(&ai.paths), Accounts::default());
+        assert_eq!(Accounts::load(&ai.app()), Accounts::default());
         assert_eq!(ai.in_use(CLAUDE), Who::outside(CLAUDE));
         // An account that is gone has no program to run, and what was still to
         // be said about it is dropped.
@@ -1053,7 +1054,7 @@ pub(super) mod tests {
         let folder = &first.accounts.accounts[0].folder;
         // An account's own folder, and one from a day long ago.
         for name in [folder.as_str(), "01890000-0000-7000-8000-000000000001"] {
-            std::fs::create_dir_all(first.paths.ai_home("codex", name)).unwrap();
+            std::fs::create_dir_all(first.app().home(CODEX, name)).unwrap();
         }
         // The three logins, and the folder.
         assert_eq!(ai(&root).start().units(), 4);

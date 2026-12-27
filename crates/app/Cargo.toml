@@ -10,7 +10,7 @@ publish.workspace = true
 [features]
 # Lets the app start a sign-in to a new Claude account. It is off, because
 # Anthropic lets no other developer offer a login to Claude in an app of theirs.
-claude-accounts = []
+claude-accounts = ["stocrates-ai/claude-sign-in"]
 
 [dependencies]
 stocrates-core.workspace = true

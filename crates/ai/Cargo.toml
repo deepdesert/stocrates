@@ -1,23 +1,26 @@
 [package]
 name = "stocrates-ai"
-description = "How Stocrates has Claude Code and Codex answer: accounts, quotas, chat, insights, skills and the questions they may ask."
+description = "What Stocrates asks of Claude Code and Codex, and what they are told: insights, chats, skills and the questions they may ask."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# See `mentat`: Anthropic lets no other developer offer a login to Claude.
+claude-sign-in = ["mentat/claude-sign-in"]
+
 [dependencies]
 stocrates-core.workspace = true
+mentat.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rust_decimal.workspace = true
 time.workspace = true
-time-tz.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 sha2.workspace = true
-url.workspace = true
 futures-util.workspace = true
 
 [dev-dependencies]

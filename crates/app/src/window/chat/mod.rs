@@ -14,6 +14,7 @@ use iced::widget::{markdown, text_editor};
 use iced::{Task, task};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
+use stocrates_ai::PERSON;
 use stocrates_ai::ask::briefing::briefing;
 use stocrates_ai::ask::skills::Skills;
 use stocrates_ai::chat::{self, Ask, Said, Setup};
@@ -261,10 +262,10 @@ impl Chat {
             let run = self.run;
             let setup = Setup {
                 briefing: briefing(&self.skills, OffsetDateTime::now_utc()),
-                tools,
-                model: None,
+                person: PERSON.to_string(),
+                tools: Some(tools),
                 earlier: talk.kept.lines(),
-                form: None,
+                ..Setup::default()
             };
             let (ask, asks) = unbounded_channel();
             let (task, handle) = Task::stream(chat::open(tool, setup, asks))
