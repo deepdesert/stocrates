@@ -1,0 +1,29 @@
+[package]
+name = "stocrates-ai"
+description = "How Stocrates has Claude Code and Codex answer: accounts, quotas, chat, insights, skills and the questions they may ask."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+stocrates-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rust_decimal.workspace = true
+time.workspace = true
+time-tz.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+sha2.workspace = true
+url.workspace = true
+futures-util.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints.clippy]
+print_stdout = "deny"
+print_stderr = "deny"

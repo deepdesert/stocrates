@@ -1,0 +1,16 @@
+Account Number,Investment Name,Symbol,Shares,Share Price,Total Value,
+11112222,SAMPLE FUND A,SAMPLEA,100,25.5,2550,
+11112222,SAMPLE FUND B,SAMPLEB,10.125,40,405,
+11112222,SAMPLE FUND B,SAMPLEB,2,40,80,
+11112222,SAMPLE FUND C,SAMPLEC,0,12.34,0,
+11112222,SAMPLE ROW WITH NO SYMBOL,,5,10,50,
+
+33334444,SAMPLE FUND A,SAMPLEA,1.5,25.5,38.25,
+
+
+
+Account Number,Trade Date,Settlement Date,Transaction Type,Transaction Description,Investment Name,Symbol,Shares,Share Price,Principal Amount,Commissions and Fees,Net Amount,Accrued Interest,Account Type,
+11112222,01/02/2026,01/05/2026,Buy,Buy,SAMPLE FUND A,SAMPLEA,1,25.5,-25.5,0,-25.5,0,CASH,
+33334444,12/30/2025,12/31/2025,Reinvestment,Dividend Reinvestment,SAMPLE FUND A,SAMPLEA,0.5,25.5,-12.75,0,-12.75,0,CASH,
+
+

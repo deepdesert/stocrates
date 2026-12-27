@@ -1,0 +1,211 @@
+//! What an agent is told, on the fixture files, on stored prices and on the
+//! made-up market. Nothing here touches the network.
+
+use serde_json::{Map, Value, json};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use stocrates_ai::ask::{COMMANDS, Desk};
+use stocrates_core::market::sample::SampleMarket;
+use stocrates_core::market::watchlist::Watchlist;
+use stocrates_core::model::Broker;
+use stocrates_core::prices::replay::ReplayPrices;
+use stocrates_core::{Engine, Paths, Settings};
+use time::macros::date;
+
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../core/tests/fixtures")
+        .join(name)
+}
+
+/// An engine on a folder of its own, with these fixture files imported and one
+/// look made.
+async fn engine_with(root: &tempfile::TempDir, files: &[&str]) -> Arc<Engine<ReplayPrices>> {
+    let engine = Engine::new(
+        Paths::under(root.path()),
+        ReplayPrices::new(fixture("prices")),
+        Settings::default(),
+        date!(2026 - 01 - 03),
+        Duration::from_secs(3600),
+    );
+    let files: Vec<PathBuf> = files.iter().map(|name| fixture(name)).collect();
+    if !files.is_empty() {
+        engine.import_files(&files, true, None).await.unwrap();
+        engine.show_figures(false, None).await.unwrap();
+    }
+    Arc::new(engine)
+}
+
+const BOTH: [&str; 2] = ["schwab_positions.csv", "vanguard_ofxdownload.csv"];
+
+fn given(value: Value) -> Map<String, Value> {
+    value.as_object().cloned().unwrap_or_default()
+}
+
+fn desk(engine: &Arc<Engine<ReplayPrices>>, portfolio: Option<String>) -> Desk<ReplayPrices> {
+    Desk::new(engine.clone(), Arc::new(SampleMarket::default()), portfolio)
+}
+
+#[tokio::test]
+async fn the_portfolio_is_told_in_percent_and_no_amount_gets_out() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine_with(&root, &[BOTH[0], BOTH[1], "empower_download.qfx"]).await;
+    let desk = desk(&engine, None);
+    let said = desk.answer("portfolio", &Map::new()).await.unwrap();
+    assert!(
+        said.starts_with("Prices of Friday 2 January 2026"),
+        "{said}"
+    );
+    for part in ["SAMPLEA | ", "slipping", "Schwab +", "in 5 accounts"] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    // Neither a value, a total nor a quantity is in it, in any answer about
+    // the portfolio. Nor is what the files call an account.
+    let mut secrets: Vec<String> = Vec::new();
+    for snapshot in engine.holdings().unwrap() {
+        for position in snapshot.positions {
+            secrets.push(position.value.to_string());
+            secrets.extend(position.quantity.map(|q| q.to_string()));
+            secrets.push(position.account);
+        }
+    }
+    for table in engine.saved_tables().unwrap() {
+        secrets.push(table.table.total_now().to_string());
+        secrets.push(table.table.today_change_value.portfolio.to_string());
+        for holding in table.table.holdings {
+            secrets.push(holding.value.to_string());
+            secrets.extend(holding.today_change_value.map(|v| v.to_string()));
+        }
+    }
+    // A quantity such as 10 is found in many a date. Those with a decimal
+    // point, and larger ones, are not.
+    secrets.retain(|s| s.len() > 3 && !s.trim_matches(['0', '.', '-']).is_empty());
+    assert!(secrets.len() > 10);
+    let whole = given(json!({"symbol": "portfolio", "range": "1m"}));
+    let history = desk.answer("history", &whole).await.unwrap();
+    for said in [&said, &history] {
+        assert!(!said.contains('$'), "{said}");
+        for secret in &secrets {
+            assert!(!said.contains(secret.as_str()), "{secret} in: {said}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_agent_of_one_portfolio_hears_nothing_of_the_other() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine_with(&root, &BOTH).await;
+    let mut portfolios = engine.portfolios();
+    let second = portfolios.add("Family");
+    for snapshot in engine.holdings().unwrap() {
+        for account in &snapshot.accounts {
+            if snapshot.broker == Broker::Schwab {
+                portfolios.assign(&account.key, &second);
+            }
+        }
+    }
+    engine.save_portfolios(&portfolios).unwrap();
+    engine.show_figures(false, None).await.unwrap();
+    let first = portfolios.first().id.clone();
+    let ask = |id: &str| {
+        let desk = desk(&engine, Some(id.to_string()));
+        async move { desk.answer("portfolio", &Map::new()).await.unwrap() }
+    };
+    let (mine, theirs) = (ask(&first).await, ask(&second).await);
+    assert!(
+        mine.contains("Vanguard") && !mine.contains("Schwab"),
+        "{mine}"
+    );
+    assert!(
+        theirs.contains("Schwab") && !theirs.contains("Vanguard"),
+        "{theirs}"
+    );
+    // A portfolio's name can be a person's, so it is not given out.
+    assert!(!theirs.contains("Family"), "{theirs}");
+}
+
+#[tokio::test]
+async fn a_look_back_covers_a_symbol_several_or_the_whole() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine_with(&root, &BOTH).await;
+    let desk = desk(&engine, None);
+    let one = given(json!({"symbol": "samplea", "range": "1m"}));
+    let said = desk.answer("history", &one).await.unwrap();
+    for part in [
+        "SAMPLEA, from the close of ",
+        "Worst fall: ",
+        "2026-01-02 +",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    let three = given(json!({"symbols": ["SAMPLEA", "SAMPLEB", "portfolio"], "range": "1m"}));
+    let said = desk.answer("compare", &three).await.unwrap();
+    assert!(said.contains("SAMPLEA | 1.00 | "), "{said}");
+    assert!(
+        said.contains("today's mix as if it had been held"),
+        "{said}"
+    );
+    // One that is not known is named, and the others are still told.
+    let odd = given(json!({"symbols": "SAMPLEA, NOWHERE, SAMPLEB", "range": "1m"}));
+    let said = desk.answer("compare", &odd).await.unwrap();
+    assert!(said.contains("NOWHERE: "), "{said}");
+    assert!(said.contains("SAMPLEB | "), "{said}");
+}
+
+#[tokio::test]
+async fn prices_a_search_and_the_watchlist_come_from_the_market() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine_with(&root, &[]).await;
+    let desk = desk(&engine, None);
+    let said = desk
+        .answer("quote", &given(json!({"symbols": ["smpx"]})))
+        .await
+        .unwrap();
+    assert!(said.contains("SMPX  Sample 500 Index Fund"), "{said}");
+    assert!(said.contains("52 weeks"), "{said}");
+    assert!(
+        said.contains("https://finance.yahoo.com/quote/SMPX/"),
+        "{said}"
+    );
+    let said = desk
+        .answer("search", &given(json!({"words": "sample"})))
+        .await
+        .unwrap();
+    assert!(said.contains("SMPX | "), "{said}");
+    let said = desk.answer("watchlist", &Map::new()).await.unwrap();
+    assert_eq!(said, "The watchlist is empty.");
+    let mut list = Watchlist::default();
+    list.add("SMPC", "");
+    list.save(engine.paths()).unwrap();
+    let said = desk.answer("watchlist", &Map::new()).await.unwrap();
+    assert!(said.starts_with("SMPC  "), "{said}");
+}
+
+#[tokio::test]
+async fn what_cannot_be_answered_is_said_in_a_sentence() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine_with(&root, &[]).await;
+    let desk = desk(&engine, None);
+    let eleven: Vec<String> = (0..11).map(|n| format!("A{n}")).collect();
+    for (name, with, says) in [
+        ("portfolio", json!({}), "has not worked out any figures yet"),
+        ("fly", json!({}), "There is no command `fly`"),
+        ("history", json!({}), "`history` needs `symbol`"),
+        ("history", json!({"symbol": "A", "range": "7w"}), "no range"),
+        ("compare", json!({"symbols": ["A"]}), "needs two symbols"),
+        ("quote", json!({"symbols": eleven}), "too many"),
+        (
+            "skill",
+            json!({"name": "nothing"}),
+            "There is no skill `nothing`",
+        ),
+    ] {
+        let said = desk.answer(name, &given(with)).await.unwrap_err();
+        assert!(said.contains(says), "{name}: {said}");
+    }
+    let names: std::collections::BTreeSet<_> = COMMANDS.iter().map(|c| c.name).collect();
+    assert_eq!(names.len(), COMMANDS.len());
+    let said = desk.answer("skills", &Map::new()).await.unwrap();
+    assert!(said.contains("what-moved: "), "{said}");
+}

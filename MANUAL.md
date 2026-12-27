@@ -1,0 +1,452 @@
+# The manual of Stocrates
+
+[README.md](README.md) says what it is and how to build it. This goes through
+all of it.
+
+*   [What it does](#what-it-does)
+*   [What it does not do](#what-it-does-not-do)
+*   [Getting the files](#getting-the-files)
+*   [Using the window](#using-the-window)
+*   [Data sources](#data-sources)
+*   [AI accounts](#ai-accounts)
+*   [Insights and Chat](#insights-and-chat)
+*   [Skills and the command](#skills-and-the-command)
+*   [The figures](#the-figures)
+*   [Files, and what leaves the Mac](#files-and-what-leaves-the-mac)
+*   [Working on the code](#working-on-the-code)
+*   [Not yet checked](#not-yet-checked)
+
+## What it does
+
+*   **Reads three layouts.** A Schwab positions CSV for all accounts, Vanguard's
+    `OfxDownload.csv`, and the Quicken file (`.qfx`) of an Empower retirement
+    plan. A source's file replaces that source's holdings and leaves the others
+    as they were.
+*   **Gets prices.** Daily closes for each symbol held, from the data sources
+    that are switched on. Yahoo is asked four times a second, so 50 symbols take
+    about 12 seconds. A download is reused for five minutes unless you press
+    Refresh.
+*   **Shows the table.** For each holding: value, weight, today's change in
+    percent and dollars, the change over 5 and 20 trading days, and down days in
+    a row. Today's change is totalled for each account, each broker and the
+    whole portfolio.
+*   **Ranks the movers two ways.** The switch at the top chooses between "What
+    moved the portfolio" (what each holding added to or took from the total) and
+    "Biggest moves" (by percent, among holdings of at least a quarter of a
+    percent of the portfolio).
+*   **Flags slipping holdings.** Three down closes in a row, or a fall of 5
+    percent over 5 trading days.
+*   **Marks probable fund payouts.** A mutual fund's price drops by what it pays
+    out. Where the source has not recorded the payout, the drop looks like a
+    loss. Such a day is marked, kept out of today's totals and the movers, and
+    does not raise the slipping flag.
+*   **Says what the figures cover.** Each holding carries the date of its own
+    price. Holdings priced on an earlier date, holdings no source knows and rows
+    the import left out are listed.
+*   **Keeps portfolios apart.** A portfolio is a group of accounts, such as one
+    person's. Each is worked out on its own: its total, its weights and its
+    movers count only its own accounts. The app starts with one portfolio that
+    holds every account.
+*   **Follows the symbols you choose.** The Watchlist shows any symbol Yahoo
+    knows, held or not: its price at the close and outside regular hours, a
+    chart from one day to all there is, and twelve figures. It is apart from the
+    portfolios, and nothing in it changes their figures.
+*   **Guesses while the exchanges are closed.** A switch at the top left of the
+    Watchlist changes its prices from Yahoo's to those of futures at
+    Hyperliquid, which trade day and night. They say what a share might cost
+    now. The app calls them simulated and shows the real last price beside them.
+*   **Brings insights.** Claude Code or Codex goes through your holdings and the
+    news and brings what deserves a look: what is new, what is slipping, and
+    what about the mix is worth a thought. The app checks each insight before it
+    shows it.
+*   **Answers questions.** Ask in the chat what moved the portfolio, what you
+    own once your funds are counted, or how it would have done in 2022.
+*   **Teaches the AI with skills.** Twelve short guides say how to go about a
+    kind of question. Switch them off, change a copy, or write your own.
+*   **Answers other agents.** The command `stocrates` lets Claude Code or Codex
+    ask about your portfolio in a terminal.
+*   **Shows what is left of your AI plans.** The bar at the foot of the window
+    says how much of each is used, for Claude, Codex and Antigravity. Accounts
+    of Codex can be added, and you can switch between them.
+*   **Works without a connection.** The table of the last look that succeeded is
+    saved and is shown when no source can be reached.
+
+## What it does not do
+
+*   It places no order and connects to no brokerage. It asks for no broker
+    login.
+*   It gives no advice. The figures are arithmetic on your files and downloaded
+    prices. What the AI says can be wrong, and it is told to leave the decision
+    to you.
+*   It gives the AI no quantity and no dollar amount, so the AI cannot answer a
+    question about them.
+*   Prices can be late or wrong, and those of mutual funds arrive in the
+    evening.
+*   It sees only the files of those three sources. Anything you hold elsewhere
+    is not in the totals or the weights.
+*   The Watchlist has no news. A fund's price to earnings and earnings per share
+    stay blank, because Yahoo gives them only to clients it knows.
+*   A simulated price is what traders of futures think, and not a price you can
+    buy or sell the share at. Some of those markets trade very little on a
+    weekend. Over the last 29 weekends, a Saturday's simulated price came no
+    closer to the next real opening than the last close did. By Sunday evening
+    it was a little closer, and on the morning of the opening much closer. The
+    switch changes the Watchlist alone: the portfolios keep to closing prices.
+*   A holding with no ticker, such as a retirement plan's fund that is sold on
+    no market, has no price to download. Until you give it a stand-in in
+    Settings it is valued from its file and has no change figures, and today's
+    change of its portfolio understates the day. With a stand-in its figures are
+    an estimate: the stand-in's changes, and the file's value moved by the
+    stand-in's change since the file's date.
+
+## Getting the files
+
+*   **Schwab.** Export the Positions page with all accounts selected. The file
+    is named like `All-Accounts-Positions-2026-12-25-120416.csv`, and its first
+    line starts `"Positions for All-Accounts as of`.
+*   **Vanguard.** Download holdings as a CSV file from the download center. The
+    file is named `OfxDownload.csv`, and its first line is `Account
+    Number,Investment Name,Symbol,Shares,Share Price,Total Value,`.
+
+*   **Empower.** On the plan's site, open Transaction history, press **Quicken
+    QFX**, choose "Activity since the most recent quarter end" and press
+    Download. The file ends in `.qfx` and holds the plan's positions as well as
+    its transactions. The site's pages of investments, balance and holdings
+    offer printing and no file.
+
+The file names and first lines were read from real downloads. The menu names on
+Schwab's and Vanguard's sites were not checked while writing this. Empower's
+were read on its site on 2026-12-26.
+
+Every import needs the latest file of the broker, with all of its accounts in
+it.
+
+## Using the window
+
+The window is laid out as a Mac app: a sidebar at the left chooses the pane, a
+toolbar holds the pane's controls, and each pane scrolls on its own.
+
+*   **Import.** Drop the files on the window, or press **Import Files…** in the
+    sidebar (Command-O). A sheet reports what each file held: accounts,
+    positions, each account's total, and any row left out with the reason.
+    **Save** stores them, and the first look starts.
+*   **Today.** The portfolio's change and each broker's, the movers, each
+    account's change, the holdings that are slipping and the funds with a
+    possible payout. The capsule in the toolbar switches between the two
+    rankings of the movers.
+*   **Holdings.** One row for each holding. Click a column's head to sort by it,
+    and a row to see its details in the panel under the table. The capsule in
+    the toolbar, and the two items under "Needs a look" in the sidebar, narrow
+    the table to the holdings that are slipping or have a possible payout.
+*   **Accounts.** Each account's file total beside its total now, and what the
+    figures cover. A wide gap between the two totals means a stale file or a
+    wrong symbol, so read it first.
+*   **Insights.** Press **Look Through It** and wait a minute or two. The
+    insights stand under Finds, Slipping and To consider. Beside each are the
+    app's own figures and links to the pages it leans on. Press its symbol for
+    the chart, or **Ask About This** to take it up in the chat. The button at
+    the right of the toolbar looks again (Command-R).
+*   **Chat.** Type a question or press one that is suggested. Return sends it,
+    Shift-Return starts a new line, and Escape stops an answer. The clock lists
+    earlier chats about the portfolio on screen, and the pen starts a new one
+    (Command-N). **What is sent** shows what the AI is told, word for word.
+*   **Watchlist.** Type a ticker or a name in the field at the top (Command-F)
+    and press the plus sign to add what you find. Click a row to see its chart
+    and figures. The newest price from the pre-market, the after hours or the
+    night stands under the price, with a sign for its session. Click a change
+    label to turn all of them between percent and price. On the chart, point to
+    read a price, and press and drag to measure a change. A day can show all
+    hours or regular hours only.
+*   **The menu of a symbol.** Right-click a row of the Watchlist, a symbol you
+    found or a holding, or press the button with three dots: show its chart, add
+    it to the Watchlist or take it off, open its page at Yahoo Finance, copy it,
+    or move it in the list. A holding's details also have a **Show Chart**
+    button.
+*   **The switch at the top left of the Watchlist.** With it on **Hyperliquid**,
+    a row shows the simulated price, its change since the real last price, and
+    that price under it. A fund or an index with no market of its own moves as
+    the S&P 500 or the Nasdaq-100, if it has done so for years, and its row says
+    which. "No market" means there is nothing to go by. Look at the 24-hour
+    volume under the chart before you trust a price.
+*   **Toolbar.** The two buttons at the right copy the pane's table (Command-C)
+    and download prices again (Command-R). Copied text has tabs between the
+    cells, which pastes into a spreadsheet.
+*   **Portfolios.** With more than one portfolio, the pop-up button at the top
+    of the sidebar chooses the one on screen. The app remembers it.
+*   **Settings.** Open it from the sidebar, from **Settings…** in the app's
+    menu, or with Command-comma. It takes the app's place, with its own sidebar:
+    **Portfolios** (add one, type its name, remove one), **Accounts** (give each
+    account its portfolio), **Stand-ins** (give a holding with no ticker a
+    listed symbol that moves the same way, then press Apply), **AI Accounts**
+    (whom the AI programs are signed in as), **Skills** (the guides that the AI
+    is given), **Data Sources** (where prices come from), **Appearance** (light,
+    dark, or as the system is set) and **Doctor** (checks that your broker files
+    are recent, that every source of prices answers, that the app's own files
+    can be read, and which AI programs are there and signed in; the report can
+    be copied and names no holding). Every change is saved at once. **Back to
+    app** or Escape leaves it. A new account starts in the portfolio of its
+    broker's other accounts, and an import that brings one opens Accounts when
+    there is more than one portfolio.
+*   **The bar at the foot.** At its left is a piece for each AI program you are
+    signed in to: its name, a small meter, and each limit as "52% 1d 18h", which
+    is how much is used and how long until it starts again. Press a piece for
+    all of its limits and to switch accounts, and "Used" to read every figure as
+    what is left. At its right are the age of the prices and how much is held.
+*   **Shortcuts.** Command-1 to 6 choose Today, Holdings, Accounts, Watchlist,
+    Insights and Chat, and Command-F the Watchlist's search. Escape closes the
+    sheet or the details, and ends a search. In Holdings and in the Watchlist
+    the Up and Down arrows move the chosen row.
+
+On later starts the window opens on the saved table and starts a new look. It
+follows the system's light or dark appearance, unless Settings says otherwise.
+
+## Data sources
+
+**Data Sources**, in Settings, lists where prices come from. Each has a switch,
+and a source that is off is never asked. A change counts at once, for the window
+and for the command.
+
+| Source | What it gives | Key |
+| ------ | ------------- | --- |
+| Yahoo Finance | The prices of your holdings, with the day so far, and everything in the Watchlist | None |
+| Tiingo | The closing prices of US shares, ETFs and mutual funds, in the evening | Your own |
+| Hyperliquid | Simulated prices in the Watchlist while the exchanges are closed | None |
+
+*   **Yahoo is asked first**, because it also has the day so far. Tiingo steps
+    in for a holding that Yahoo does not know, and for all of them when Yahoo
+    refuses or cannot be reached. With Yahoo off, Tiingo is asked alone. The
+    closes of one holding are always from one source, and a holding's details
+    say when that is not Yahoo.
+*   **A key of Tiingo's** is on your account page there, and **Get a Key** opens
+    it. The app tries the key with one request before it keeps it. A free key
+    allows 50 requests an hour, and each holding takes one. An answer is kept
+    until a newer close can be there, so later looks on the same day take none.
+*   **Yahoo's terms** ask for its permission before a program collects its data.
+    Whether to leave it on is up to you.
+*   **Without Yahoo** the Watchlist has no prices, and the AI and the command
+    cannot look up other symbols.
+
+## AI accounts
+
+Insights and Chat run Claude Code or Codex. **AI Accounts**, in Settings, shows
+whom they are signed in as and how much of each plan is used.
+
+*   **Claude.** Sign in with Claude Code itself: `claude auth login` in a
+    terminal. The app cannot add an account of Claude, because Anthropic lets no
+    other developer offer that login.
+*   **Codex.** The app uses the login that Codex has. **Add Account** adds more:
+    it shows a link to OpenAI's own page, and the account is listed once you
+    approve it there. Each has a folder of its own inside the app's folder,
+    where Codex keeps its login. Removing it signs that login out and deletes
+    the folder.
+*   **Antigravity.** The app only shows its quota. Google does not let another
+    app get its answers from there.
+*   **The app sees no password and no login.** The programs do the signing in.
+*   **The quotas** are asked for when the app starts, every 15 minutes while it
+    is open, and when you look at the accounts. Asking costs nothing.
+
+## Insights and Chat
+
+Both run Claude Code or Codex, the programs on your Mac, with the account you
+have there, and spend some of its plan. A button chooses the program when you
+are signed in to both.
+
+*   **What the AI gets.** The names of your holdings with their weights and
+    changes in percent, your watchlist, public prices and histories, and how
+    today's mix would have done. It gets no quantity, no dollar amount, no
+    account number and no portfolio's name, and only the portfolio on screen.
+*   **What it can do.** Look on the web and ask the app its questions. It has no
+    shell, opens no file, and knows nothing of your own setup of Claude Code or
+    Codex.
+*   **What the app checks.** An insight has to be about something you hold or
+    follow. A number in it has to come from the app or from a page that it
+    links. It may not say what to do. The page says how many were held back and
+    why.
+*   **What the app does not check.** Whether a page is right, or was read right,
+    and anything at all that is said in the chat.
+
+## Skills and the command
+
+**Skills**, in Settings, lists the guides. **New Skill** opens a text file with
+an example to change, and **Add From File** takes a `SKILL.md` made for Claude
+or Codex. The menu with three dots makes your own copy of one of the app's,
+which then takes its place. The first in the list says what the Insights page
+looks for.
+
+Under **Outside the app** on the same page, one press brings the skills to
+Claude Code or Codex on this Mac, and the command `stocrates` to your terminal.
+In a terminal you can do the same with:
+
+```sh
+stocrates plugin install
+```
+
+Use that in Orca, where each Claude account has settings of its own: what the
+app installed is there, but switched off, and the command switches it on. Orca's
+accounts and your usual Claude Code share one folder of plugins, so removing the
+skills in one place removes them in both.
+
+`stocrates plugin` says what is installed, and `stocrates plugin remove` takes
+it away. The command is a link in `~/.local/bin`.
+
+```sh
+stocrates portfolio
+stocrates compare portfolio SPY QQQ --range 1y
+stocrates --help
+```
+
+The command gives percentages and changes nothing. With more than one portfolio
+it speaks of the one the app shows, unless `--portfolio <name>` names another.
+
+## The figures
+
+| Figure | How it is computed |
+| ------ | ------------------ |
+| Value | Quantity times the latest plain close. The file's own value where no source has a price. With a stand-in, the file's value moved by the stand-in's change since the file's date. |
+| Weight | Value over the total of its portfolio, cash included. |
+| Today | The newest adjusted close against the one before it. Shown as "so far today" while the day is not finished. |
+| 5 days, 20 days | The newest finished adjusted close against the one 5 or 20 bars before it. |
+| Down days | Closes in a row that were lower than the close before. An equal close ends the count. |
+| Added to the total | The holding's change in dollars over the portfolio's value before the change, in points. |
+| Possible payout | A mutual fund fell further than the median of the other holdings by more than 3 points, or by more than 1 point and more than 5 times its usual daily move. |
+
+Adjusted closes take recorded payouts and splits out of the change. The code is
+in `crates/core/src/figures.rs`.
+
+## Files, and what leaves the Mac
+
+```text
+~/Library/Application Support/Stocrates/
+    snapshots/<broker>/<id>.json   one file per import of a broker's holdings
+    portfolios.json                the portfolios, and each account's portfolio
+    last-look.json                 each portfolio's table at the last look that
+                                   succeeded
+    stand-ins.json                 the stand-in of each holding with no ticker
+    watchlist.json                 the symbols you follow, in your order
+    overnight.json                 the prices of the newest night, as the app saw
+                                   them
+    sources.json                   which data sources are switched on
+    closes/<source>/<symbol>.json  the closes a source with a key gave, so that
+                                   it is not asked for them again
+    window.json                    the appearance chosen in Settings, the source
+                                   of the Watchlist's prices, how the quotas
+                                   read, and the AI program that answers
+    ai-accounts.json               the AI accounts you added, by name and address
+    ai/<program>/<id>/home/        the folder a program keeps one account's login
+                                   for
+    insights/<portfolio>.json      the insights that were brought last
+    chats/<id>.json                one file per chat
+    skills/<name>/SKILL.md         your own skills
+    skills.json                    the skills that are switched off
+    plugin/                        the skills for Claude Code and Codex, once you
+                                   asked for them
+    logs/run.log                   one JSON line per step
+```
+
+The key of a data source is in the Mac's keychain, under the name Stocrates. The
+folders and files are readable by their owner only. The snapshots hold
+quantities and values as plain text. Of an account number, only the last three
+or four digits are stored. This is what leaves the machine:
+
+*   Ticker symbols go to the data sources that are switched on, and what you
+    type into the Watchlist's search goes to Yahoo.
+*   While the Watchlist's switch is on Hyperliquid, the names of the markets
+    behind your watched symbols go there.
+*   When you use Insights or Chat, what is listed under "What the AI gets" and
+    your questions go to Anthropic or OpenAI, and the AI's searches go to the
+    web.
+*   The AI programs ask their own makers who is signed in and how much is used.
+    Nothing about your holdings is in that.
+
+The log holds step names, counts, durations and failure codes, and no symbol,
+quantity or value.
+
+Set `STOCRATES_HOME` to keep the files in another folder. Its keys are then in
+that folder too, in `keys.json`. To remove a broker for good, delete its folder
+under `snapshots/`.
+
+## Working on the code
+
+The toolchain is named in `rust-toolchain.toml`, and Rust installs it by itself.
+The code is in four crates:
+
+| Crate | What is in it |
+| ----- | ------------- |
+| `crates/core` | Holdings, portfolios, figures and imports. It has no network library, so it cannot send anything anywhere. |
+| `crates/sources` | Yahoo, Tiingo and Hyperliquid, and the keys that some of them need. |
+| `crates/ai` | Claude Code and Codex: accounts, quotas, chat, insights, skills and the questions they may ask. |
+| `crates/app` | The window, the command and the Doctor. |
+
+```sh
+cargo run --release -p stocrates
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all --check
+```
+
+The tests use made-up files under `crates/core/tests/fixtures/`, stored prices
+and made-up AI programs. None touches the network. Those in
+`crates/app/tests/presses.rs` press the buttons of the real view without a
+window.
+
+Six example programs help when checking by hand:
+
+*   `cargo run -p stocrates --example screen_on_fixtures` opens the real window
+    on the made-up files. With `-- --olympus` it shows the made-up portfolio of
+    the pictures. Its options are listed at the top of the file.
+*   `cargo run -p stocrates --example check_real_files -- <file> <file>` imports
+    real files into a temporary folder, asks Yahoo for prices and prints counts,
+    percents and symbols. It prints no quantity and no dollar amount, and leaves
+    nothing behind.
+*   `cargo run -p stocrates --example market_now -- <symbol> ...` asks Yahoo
+    about public symbols through the Watchlist's own client and prints what
+    comes back. With `--listen 60` it also counts the live prices of each
+    session. With `--simulated` it says what each symbol might cost by the
+    markets that never close, and which market that comes from.
+*   `cargo run -p stocrates-ai --example ai_now` asks the AI programs on this
+    Mac who is signed in and how much is used, and prints no name and no
+    address. With `-- --links` it starts a sign-in with each, says where the
+    link leads, and calls it off.
+*   `cargo run -p stocrates --example chat_now -- --home <folder> "..."` asks
+    the installed Claude Code or Codex about the holdings in a folder, as the
+    chat does. With `--insights` it looks for insights. It spends some of the
+    plan.
+*   `cargo run -p stocrates --example one_screen_test` is the first test of the
+    window library, on fixed numbers.
+
+The names of the AI programs stand in the window as words. The logos of their
+makers are trademarks and are not in this repository. If you may use them, put
+`claude.svg`, `openai.svg` and `antigravity.svg` into
+`crates/app/assets/makers/`, and the next build draws them.
+
+## Not yet checked
+
+*   The rule for a day that has not finished has only been seen with the market
+    closed. It needs a look during a trading session.
+*   Overnight prices have not been seen arriving. The night's line on a chart
+    holds only the minutes the app was open, because Yahoo gives no history of
+    the night.
+*   The Watchlist's search, the pointer on its chart and its shortcuts have not
+    been used by a person.
+*   The switch of the Watchlist's prices has not been seen with the exchanges
+    open.
+*   The window was checked from pictures it takes of itself, on made-up data.
+    Clicks, the file dialog, a drag onto the window, the shortcuts and the
+    clipboard have had little use by a person so far.
+*   The Empower reader was written from one real download, of a plan with one
+    fund. Another plan's file may differ.
+*   A portfolio removed, a stand-in typed in Settings and the Doctor have not
+    been tried by a person, as far as is known. Tests send the window the same
+    messages and check what is saved.
+*   No answer of Tiingo's to a real key has been seen. The part that reads it
+    was written from Tiingo's documentation, and tried with a wrong key and with
+    a made-up server.
+*   No AI account has been added by a person yet. The steps up to the sign-in
+    link were checked with the real Claude Code and Codex, and the steps after
+    it with made-up programs. Nothing was tried with a real `agy`.
+*   Insights, Chat, the skills and the command have not been used by a person,
+    nor on a real portfolio. They were tried with the real Claude Code and Codex
+    on made-up holdings.
+*   The plugin was installed with both real programs in settings folders made
+    for the test. A Claude session has used it. No Codex session has.
+*   It has been built on macOS 26 with Apple silicon, and nowhere else.

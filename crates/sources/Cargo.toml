@@ -1,0 +1,31 @@
+[package]
+name = "stocrates-sources"
+description = "Where Stocrates gets its prices: Yahoo, Tiingo and Hyperliquid, and the keys that some of them need."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+stocrates-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rust_decimal.workspace = true
+time.workspace = true
+tokio.workspace = true
+yahoo_finance_api.workspace = true
+reqwest.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+base64.workspace = true
+hypersdk.workspace = true
+rustls.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util", "net"] }
+
+[lints.clippy]
+print_stdout = "deny"
+print_stderr = "deny"

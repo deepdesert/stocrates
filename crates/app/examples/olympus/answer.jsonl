@@ -1,0 +1,10 @@
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__stocks__skill", "input": {"name": "what-moved"}}]}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__stocks__portfolio", "input": {}}]}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__stocks__quote", "input": {"symbols": ["^GSPC", "^IXIC"]}}]}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "WebSearch", "input": {"query": "Argo Aerospace 24 December 2026"}}]}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "WebFetch", "input": {"url": "https://www.example.com/argo-colchis"}}]}}
+{"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "On Thursday 24 December your portfolio rose **0.66%**, a little more than the market.\n\n"}}}
+{"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "**What moved it most**\n\n| Holding | Weight | Today | Points added |\n|---|---:|---:|---:|\n| Argo Aerospace | 14.1% | +3.42% | +0.47 |\n| Sphinx Intelligence | 10.1% | +1.86% | +0.19 |\n| Olympus 500 | 31.2% | +0.52% | +0.16 |\n| Pandora Box & Storage | 3.9% | -2.64% | -0.11 |\n\n"}}}
+{"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Argo did most of it. It [won the contract for a new fleet](https://www.example.com/argo-colchis) that morning.\n\n"}}}
+{"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Icarus has now closed lower six days in a row while its industry rose. **What would have to be true for you to still want it?**"}}}
+{"type": "result", "is_error": false, "result": "."}

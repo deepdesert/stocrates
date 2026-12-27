@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stocrates: the unexamined portfolio is not worth holding</title>
+<meta name="description" content="A Mac app that looks through your stocks, brings you what deserves a look and asks the question. It never tells you to buy or sell. Free and open source.">
+<meta property="og:title" content="Stocrates">
+<meta property="og:description" content="The unexamined portfolio is not worth holding.">
+<meta property="og:image" content="https://stocrates.dev/pictures/card.png">
+<meta property="og:url" content="https://stocrates.dev/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#160843">
+<link rel="canonical" href="https://stocrates.dev/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="pictures/icon-180.png">
+<style>
+:root {
+  --night: #160843; --violet: #5e169a; --pink: #ff2f92; --turquoise: #19f0e0;
+  --gold: #ffe45c; --marble: #efeafb; --vein: #cbbfe9; --ink: #2a1a55;
+  --carved: Optima, "Optima Nova", Candara, "Gill Sans", "Trebuchet MS", sans-serif;
+  --plain: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--night); color: var(--marble); font: 1.0625rem/1.6 var(--plain); -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-underline-offset: .2em; }
+a:focus-visible, .button:focus-visible { outline: 3px solid var(--turquoise); outline-offset: 4px; border-radius: 4px; }
+h1, h2 { font-family: var(--carved); font-weight: 700; line-height: 1.08; margin: 0; text-wrap: balance; }
+h2 { font-size: clamp(1.9rem, 4vw, 2.9rem); }
+p { margin: 0; max-width: 62ch; }
+.wide { width: min(1180px, 100% - 3rem); margin-inline: auto; }
+
+/* The scene: night above, sunset below, and he stands in front of the sun. */
+.scene { position: relative; min-height: min(100svh, 900px); overflow: hidden; display: grid; grid-template-rows: auto 1fr;
+  background: linear-gradient(#160843 0%, #3d0f78 46%, #8a1c9c 72%, #ff2f92 100%); }
+.top { display: flex; justify-content: space-between; align-items: center; padding-block: 1.6rem; position: relative; z-index: 2; }
+.name { font: 700 1.6rem/1 var(--carved); text-decoration: none; }
+.stage { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); align-items: end; gap: 1rem; }
+.words { align-self: center; padding-block: 2rem 5rem; position: relative; z-index: 2; }
+h1 { font-size: clamp(2.7rem, 6.1vw, 5.1rem); }
+.lead { margin-top: 1.6rem; font-size: 1.2rem; max-width: 27em; }
+.acts { margin-top: 2.2rem; display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.6rem; }
+.button { background: var(--turquoise); color: #0b2b38; font-weight: 650; text-decoration: none; padding: .8rem 1.35rem; border-radius: .6rem; }
+.button:hover { background: #8ffaf1; }
+.him { position: relative; height: min(76svh, 690px); }
+.sun { position: absolute; left: 50%; bottom: -6%; width: min(118%, 700px); aspect-ratio: 1; transform: translateX(-50%); }
+.bust { position: absolute; left: 50%; bottom: 0; height: 100%; transform: translateX(-50%); }
+.bust svg { display: block; height: 100%; width: auto; }
+.line { stroke-dasharray: 1; stroke-dashoffset: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .line { animation: draw 1.8s .5s cubic-bezier(.6, 0, .2, 1) backwards; }
+  @keyframes draw { from { stroke-dashoffset: 1; } }
+}
+
+.part { padding-block: clamp(4.5rem, 10vw, 8rem); }
+.part p { margin-top: 1.2rem; }
+.shot { margin: 3rem 0 0; }
+.shot img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 0 0 1px rgb(255 255 255 / .14), 0 30px 90px rgb(0 0 0 / .55); }
+
+/* A dialogue, set as one. */
+.dialogue { background: linear-gradient(var(--night), #2a0c63); }
+dl { margin: 2.6rem 0 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 1.15rem 2rem; font: 400 clamp(1.25rem, 2.3vw, 1.65rem)/1.4 var(--carved); }
+dt { color: var(--vein); }
+dt.he { color: var(--gold); }
+dd { margin: 0; max-width: 34em; }
+.aside { color: var(--vein); font-size: .95rem; }
+
+/* Marble. */
+.stone { background: var(--marble); color: var(--ink); }
+.stone ul { list-style: none; margin: 2.8rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 2.2rem 4rem; }
+.stone strong { display: block; font: 700 1.35rem/1.25 var(--carved); margin-bottom: .35rem; }
+.stone li p { margin: 0; }
+
+pre { margin: 2.2rem 0 0; padding: 1.4rem 1.6rem; overflow-x: auto; border-radius: 12px; background: #0c0428; color: var(--marble); font: .98rem/1.75 ui-monospace, SFMono-Regular, Menlo, monospace; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12); }
+footer { padding-block: 3.2rem; background: #0c0428; color: var(--vein); font-size: .95rem; }
+footer p + p { margin-top: .8rem; }
+
+@media (max-width: 820px) {
+  .stage { grid-template-columns: minmax(0, 1fr); }
+  .words { padding-block: 1.5rem 0; }
+  .him { height: 58svh; min-height: 340px; margin-top: 2rem; }
+  .sun { width: min(96%, 460px); }
+  dl { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
+  dd { margin-bottom: 1.1rem; }
+  pre { font-size: .82rem; padding: 1.1rem 1.2rem; }
+}
+</style>
+</head>
+<body>
+<header class="scene">
+  <div class="wide top">
+    <a class="name" href="/">Stocrates</a>
+    <a href="https://github.com/secondshift-labs/stocrates">GitHub</a>
+  </div>
+  <div class="wide stage">
+    <div class="words">
+      <h1>The unexamined portfolio is not worth holding.</h1>
+      <p class="lead">Stocrates is a Mac app that looks through your stocks, brings you what deserves a look, and asks the question. It never tells you to buy or sell.</p>
+      <div class="acts">
+        <a class="button" href="#get">Build it on your Mac</a>
+        <span>Free and open source</span>
+      </div>
+    </div>
+    <div class="him">
+      <svg class="sun" viewBox="0 0 1000 1000" aria-hidden="true">
+        <defs>
+          <linearGradient id="sunset" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe45c"/><stop offset=".55" stop-color="#ff8a5c"/><stop offset="1" stop-color="#ff3fa4"/></linearGradient>
+          <mask id="bands"><circle cx="500" cy="500" r="500" fill="#fff"/><g fill="#000"><rect x="0" y="560" width="1000" height="16"/><rect x="0" y="640" width="1000" height="24"/><rect x="0" y="724" width="1000" height="34"/><rect x="0" y="812" width="1000" height="44"/><rect x="0" y="905" width="1000" height="56"/></g></mask>
+        </defs>
+        <rect width="1000" height="1000" fill="url(#sunset)" mask="url(#bands)"/>
+      </svg>
+      <div class="bust"><svg xmlns="http://www.w3.org/2000/svg" viewBox="190 120 644 804" role="img" aria-label="A marble bust of Socrates with a gold laurel wreath and neon sunglasses. A rising chart line is reflected in the lenses.">
+<defs>
+<linearGradient id="lens" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#120A33"/><stop offset="1" stop-color="#34106B"/></linearGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#19F0E0"/><stop offset="1" stop-color="#FF4FD8"/></linearGradient>
+<linearGradient id="face" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#EFEAFB"/><stop offset=".6" stop-color="#EFEAFB"/><stop offset="1" stop-color="#CBBFE9"/></linearGradient>
+<linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE97A"/><stop offset="1" stop-color="#F5A623"/></linearGradient>
+</defs>
+<g>
+<path d="M236 924 C240 836 330 786 430 764 L594 764 C694 786 784 836 788 924 Z" fill="#CBBFE9"/>
+<path d="M236 924 C240 836 330 786 430 764 L486 764 C440 812 418 868 416 924 Z" fill="#EFEAFB"/>
+<path d="M594 764 C694 786 784 836 788 924 L664 924 C660 860 636 806 594 764 Z" fill="#9F8DD0"/>
+<rect x="430" y="670" width="164" height="130" rx="44" fill="#9F8DD0"/>
+<circle cx="298" cy="470" r="46" fill="#CBBFE9"/>
+<circle cx="726" cy="470" r="46" fill="#CBBFE9"/>
+<circle cx="304" cy="540" r="44" fill="#CBBFE9"/>
+<circle cx="720" cy="540" r="44" fill="#CBBFE9"/>
+<circle cx="286" cy="402" r="56" fill="#CBBFE9"/>
+<circle cx="294" cy="347" r="56" fill="#CBBFE9"/>
+<circle cx="316" cy="295" r="56" fill="#CBBFE9"/>
+<circle cx="352" cy="251" r="56" fill="#CBBFE9"/>
+<circle cx="399" cy="217" r="56" fill="#CBBFE9"/>
+<circle cx="454" cy="195" r="56" fill="#CBBFE9"/>
+<circle cx="512" cy="188" r="56" fill="#CBBFE9"/>
+<circle cx="570" cy="195" r="56" fill="#CBBFE9"/>
+<circle cx="625" cy="217" r="56" fill="#CBBFE9"/>
+<circle cx="672" cy="251" r="56" fill="#CBBFE9"/>
+<circle cx="708" cy="295" r="56" fill="#CBBFE9"/>
+<circle cx="730" cy="347" r="56" fill="#CBBFE9"/>
+<circle cx="738" cy="402" r="56" fill="#CBBFE9"/>
+<circle cx="293" cy="464" r="35" fill="#EFEAFB"/>
+<circle cx="721" cy="464" r="35" fill="#EFEAFB"/>
+<circle cx="300" cy="535" r="33" fill="#EFEAFB"/>
+<circle cx="716" cy="535" r="33" fill="#EFEAFB"/>
+<circle cx="280" cy="395" r="43" fill="#EFEAFB"/>
+<circle cx="288" cy="340" r="43" fill="#EFEAFB"/>
+<circle cx="311" cy="288" r="43" fill="#EFEAFB"/>
+<circle cx="347" cy="244" r="43" fill="#EFEAFB"/>
+<circle cx="393" cy="210" r="43" fill="#EFEAFB"/>
+<circle cx="448" cy="189" r="43" fill="#EFEAFB"/>
+<circle cx="506" cy="181" r="43" fill="#EFEAFB"/>
+<circle cx="565" cy="189" r="43" fill="#EFEAFB"/>
+<circle cx="619" cy="210" r="43" fill="#EFEAFB"/>
+<circle cx="666" cy="244" r="43" fill="#EFEAFB"/>
+<circle cx="702" cy="288" r="43" fill="#EFEAFB"/>
+<circle cx="725" cy="340" r="43" fill="#EFEAFB"/>
+<circle cx="732" cy="395" r="43" fill="#EFEAFB"/>
+<path d="M282 475 a16 16 0 1 1 22 11" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M710 475 a16 16 0 1 1 22 11" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M289 545 a15 15 0 1 1 21 10" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M705 545 a15 15 0 1 1 21 10" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M267 409 a19 19 0 1 1 27 13" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M275 353 a19 19 0 1 1 27 13" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M297 302 a19 19 0 1 1 27 13" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M333 257 a19 19 0 1 1 27 13" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M380 223 a19 19 0 1 1 27 13" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M434 202 a19 19 0 1 1 27 13" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M493 195 a19 19 0 1 1 27 13" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M551 202 a19 19 0 1 1 27 13" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M606 223 a19 19 0 1 1 27 13" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M653 257 a19 19 0 1 1 27 13" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M689 302 a19 19 0 1 1 27 13" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M711 353 a19 19 0 1 1 27 13" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M719 409 a19 19 0 1 1 27 13" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M314 384 C314 262 406 220 512 220 C618 220 710 262 710 384 L710 540 C710 660 624 736 512 736 C400 736 314 660 314 540 Z" fill="url(#face)"/>
+<path d="M404 322 C452 306 572 306 620 322" stroke="#9F8DD0" stroke-width="10" fill="none" stroke-linecap="round" opacity=".75"/>
+<path d="M646 246 L630 274 L650 296 L636 326 L648 344" stroke="#7763B4" stroke-width="7" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="329" cy="590" r="48" fill="#CBBFE9"/>
+<circle cx="390" cy="600" r="48" fill="#CBBFE9"/>
+<circle cx="451" cy="590" r="48" fill="#CBBFE9"/>
+<circle cx="512" cy="600" r="48" fill="#CBBFE9"/>
+<circle cx="573" cy="590" r="48" fill="#CBBFE9"/>
+<circle cx="634" cy="600" r="48" fill="#CBBFE9"/>
+<circle cx="695" cy="590" r="48" fill="#CBBFE9"/>
+<circle cx="337" cy="650" r="50" fill="#CBBFE9"/>
+<circle cx="395" cy="660" r="50" fill="#CBBFE9"/>
+<circle cx="454" cy="650" r="50" fill="#CBBFE9"/>
+<circle cx="512" cy="660" r="50" fill="#CBBFE9"/>
+<circle cx="570" cy="650" r="50" fill="#CBBFE9"/>
+<circle cx="629" cy="660" r="50" fill="#CBBFE9"/>
+<circle cx="687" cy="650" r="50" fill="#CBBFE9"/>
+<circle cx="366" cy="710" r="51" fill="#CBBFE9"/>
+<circle cx="424" cy="720" r="51" fill="#CBBFE9"/>
+<circle cx="483" cy="710" r="51" fill="#CBBFE9"/>
+<circle cx="541" cy="720" r="51" fill="#CBBFE9"/>
+<circle cx="600" cy="710" r="51" fill="#CBBFE9"/>
+<circle cx="658" cy="720" r="51" fill="#CBBFE9"/>
+<circle cx="403" cy="766" r="49" fill="#CBBFE9"/>
+<circle cx="458" cy="776" r="49" fill="#CBBFE9"/>
+<circle cx="512" cy="766" r="49" fill="#CBBFE9"/>
+<circle cx="566" cy="776" r="49" fill="#CBBFE9"/>
+<circle cx="621" cy="766" r="49" fill="#CBBFE9"/>
+<circle cx="453" cy="816" r="45" fill="#CBBFE9"/>
+<circle cx="512" cy="826" r="45" fill="#CBBFE9"/>
+<circle cx="571" cy="816" r="45" fill="#CBBFE9"/>
+<circle cx="324" cy="584" r="36" fill="#EFEAFB"/>
+<circle cx="385" cy="594" r="36" fill="#EFEAFB"/>
+<circle cx="446" cy="584" r="36" fill="#EFEAFB"/>
+<circle cx="507" cy="594" r="36" fill="#EFEAFB"/>
+<circle cx="568" cy="584" r="36" fill="#EFEAFB"/>
+<circle cx="629" cy="594" r="36" fill="#EFEAFB"/>
+<circle cx="690" cy="584" r="36" fill="#EFEAFB"/>
+<circle cx="332" cy="644" r="38" fill="#EFEAFB"/>
+<circle cx="390" cy="654" r="38" fill="#EFEAFB"/>
+<circle cx="449" cy="644" r="38" fill="#EFEAFB"/>
+<circle cx="507" cy="654" r="38" fill="#EFEAFB"/>
+<circle cx="565" cy="644" r="38" fill="#EFEAFB"/>
+<circle cx="624" cy="654" r="38" fill="#EFEAFB"/>
+<circle cx="682" cy="644" r="38" fill="#EFEAFB"/>
+<circle cx="361" cy="704" r="39" fill="#EFEAFB"/>
+<circle cx="419" cy="714" r="39" fill="#EFEAFB"/>
+<circle cx="478" cy="704" r="39" fill="#EFEAFB"/>
+<circle cx="536" cy="714" r="39" fill="#EFEAFB"/>
+<circle cx="594" cy="704" r="39" fill="#EFEAFB"/>
+<circle cx="653" cy="714" r="39" fill="#EFEAFB"/>
+<circle cx="398" cy="760" r="37" fill="#EFEAFB"/>
+<circle cx="453" cy="770" r="37" fill="#EFEAFB"/>
+<circle cx="507" cy="760" r="37" fill="#EFEAFB"/>
+<circle cx="562" cy="770" r="37" fill="#EFEAFB"/>
+<circle cx="616" cy="760" r="37" fill="#EFEAFB"/>
+<circle cx="448" cy="811" r="34" fill="#EFEAFB"/>
+<circle cx="508" cy="821" r="34" fill="#EFEAFB"/>
+<circle cx="566" cy="811" r="34" fill="#EFEAFB"/>
+<path d="M313 596 a16 16 0 1 1 23 11" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M374 606 a16 16 0 1 1 23 11" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M435 596 a16 16 0 1 1 23 11" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M496 606 a16 16 0 1 1 23 11" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M557 596 a16 16 0 1 1 23 11" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M618 606 a16 16 0 1 1 23 11" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M679 596 a16 16 0 1 1 23 11" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M320 656 a17 17 0 1 1 24 12" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M378 666 a17 17 0 1 1 24 12" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M437 656 a17 17 0 1 1 24 12" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M495 666 a17 17 0 1 1 24 12" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M553 656 a17 17 0 1 1 24 12" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M612 666 a17 17 0 1 1 24 12" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M670 656 a17 17 0 1 1 24 12" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M349 716 a17 17 0 1 1 24 12" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M407 726 a17 17 0 1 1 24 12" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M465 716 a17 17 0 1 1 24 12" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M524 726 a17 17 0 1 1 24 12" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M582 716 a17 17 0 1 1 24 12" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M641 726 a17 17 0 1 1 24 12" stroke="#9F8DD0" stroke-width="8" fill="none" stroke-linecap="round"/>
+<path d="M386 772 a17 17 0 1 1 23 12" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M441 782 a17 17 0 1 1 23 12" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M495 772 a17 17 0 1 1 23 12" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M550 782 a17 17 0 1 1 23 12" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M604 772 a17 17 0 1 1 23 12" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M438 821 a15 15 0 1 1 21 11" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M497 831 a15 15 0 1 1 21 11" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M556 821 a15 15 0 1 1 21 11" stroke="#9F8DD0" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M512 580 C470 558 414 570 388 616 C438 630 486 626 512 604 C538 626 586 630 636 616 C610 570 554 558 512 580 Z" fill="#EFEAFB" stroke="#9F8DD0" stroke-width="8" stroke-linejoin="round"/>
+<path d="M470 652 C500 668 534 664 558 644" stroke="#7763B4" stroke-width="13" fill="none" stroke-linecap="round"/>
+<path d="M494 440 L482 540 C480 566 544 566 542 540 L530 440 Z" fill="#EFEAFB"/><path d="M518 440 C522 490 526 540 508 560 C526 566 544 560 542 540 L530 440 Z" fill="#CBBFE9"/>
+<g><g transform="translate(306 355) rotate(260)"><path d="M0 0 C22 -34 66 -34 88 0 C66 26 22 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M12 0 L70 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(306 355) rotate(310)"><path d="M0 0 C20 -34 58 -34 78 0 C58 26 20 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M11 0 L62 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(328 302) rotate(276)"><path d="M0 0 C22 -34 66 -34 88 0 C66 26 22 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M12 0 L70 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(328 302) rotate(326)"><path d="M0 0 C20 -34 58 -34 78 0 C58 26 20 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M11 0 L62 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(365 257) rotate(292)"><path d="M0 0 C22 -34 66 -34 88 0 C66 26 22 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M12 0 L70 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(365 257) rotate(342)"><path d="M0 0 C20 -34 58 -34 78 0 C58 26 20 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M11 0 L62 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(412 224) rotate(308)"><path d="M0 0 C22 -34 66 -34 88 0 C66 26 22 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M12 0 L70 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(412 224) rotate(358)"><path d="M0 0 C20 -34 58 -34 78 0 C58 26 20 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M11 0 L62 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(464 205) rotate(323)"><path d="M0 0 C22 -34 66 -34 88 0 C66 26 22 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M12 0 L70 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(464 205) rotate(373)"><path d="M0 0 C20 -34 58 -34 78 0 C58 26 20 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M11 0 L62 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g></g>
+<g transform="translate(1024 0) scale(-1 1)"><g transform="translate(306 355) rotate(260)"><path d="M0 0 C22 -34 66 -34 88 0 C66 26 22 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M12 0 L70 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(306 355) rotate(310)"><path d="M0 0 C20 -34 58 -34 78 0 C58 26 20 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M11 0 L62 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(328 302) rotate(276)"><path d="M0 0 C22 -34 66 -34 88 0 C66 26 22 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M12 0 L70 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(328 302) rotate(326)"><path d="M0 0 C20 -34 58 -34 78 0 C58 26 20 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M11 0 L62 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(365 257) rotate(292)"><path d="M0 0 C22 -34 66 -34 88 0 C66 26 22 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M12 0 L70 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(365 257) rotate(342)"><path d="M0 0 C20 -34 58 -34 78 0 C58 26 20 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M11 0 L62 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(412 224) rotate(308)"><path d="M0 0 C22 -34 66 -34 88 0 C66 26 22 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M12 0 L70 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(412 224) rotate(358)"><path d="M0 0 C20 -34 58 -34 78 0 C58 26 20 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M11 0 L62 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(464 205) rotate(323)"><path d="M0 0 C22 -34 66 -34 88 0 C66 26 22 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M12 0 L70 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(464 205) rotate(373)"><path d="M0 0 C20 -34 58 -34 78 0 C58 26 20 26 0 0 Z" fill="url(#gold)" stroke="#B8690A" stroke-width="5" stroke-linejoin="round"/><path d="M11 0 L62 0" stroke="#B8690A" stroke-width="4" stroke-linecap="round"/></g></g>
+<path d="M276 386 L748 386 L742 440 C734 510 690 540 632 540 C576 540 542 506 532 448 L492 448 C482 506 448 540 392 540 C334 540 290 510 282 440 Z" fill="none" stroke="url(#rim)" stroke-width="96" stroke-linejoin="round" opacity="0.07"/>
+<path d="M276 386 L748 386 L742 440 C734 510 690 540 632 540 C576 540 542 506 532 448 L492 448 C482 506 448 540 392 540 C334 540 290 510 282 440 Z" fill="none" stroke="url(#rim)" stroke-width="80" stroke-linejoin="round" opacity="0.09"/>
+<path d="M276 386 L748 386 L742 440 C734 510 690 540 632 540 C576 540 542 506 532 448 L492 448 C482 506 448 540 392 540 C334 540 290 510 282 440 Z" fill="none" stroke="url(#rim)" stroke-width="66" stroke-linejoin="round" opacity="0.12"/>
+<path d="M276 386 L748 386 L742 440 C734 510 690 540 632 540 C576 540 542 506 532 448 L492 448 C482 506 448 540 392 540 C334 540 290 510 282 440 Z" fill="none" stroke="url(#rim)" stroke-width="52" stroke-linejoin="round" opacity="0.16"/>
+<path d="M276 386 L748 386 L742 440 C734 510 690 540 632 540 C576 540 542 506 532 448 L492 448 C482 506 448 540 392 540 C334 540 290 510 282 440 Z" fill="none" stroke="url(#rim)" stroke-width="40" stroke-linejoin="round" opacity="0.22"/>
+<path d="M276 386 L748 386 L742 440 C734 510 690 540 632 540 C576 540 542 506 532 448 L492 448 C482 506 448 540 392 540 C334 540 290 510 282 440 Z" fill="none" stroke="url(#rim)" stroke-width="30" stroke-linejoin="round" opacity="0.3"/>
+<path d="M276 386 L748 386 L742 440 C734 510 690 540 632 540 C576 540 542 506 532 448 L492 448 C482 506 448 540 392 540 C334 540 290 510 282 440 Z" fill="url(#lens)" stroke="url(#rim)" stroke-width="18" stroke-linejoin="round"/>
+<clipPath id="in"><path d="M276 386 L748 386 L742 440 C734 510 690 540 632 540 C576 540 542 506 532 448 L492 448 C482 506 448 540 392 540 C334 540 290 510 282 440 Z"/></clipPath><g clip-path="url(#in)">
+<path d="M318 386 L366 386 L308 500 L280 500 Z M604 386 L634 386 L582 494 L560 494 Z" fill="#fff" opacity=".10"/>
+<path class="line" pathLength="1" d="M276 516 L342 482 L382 500 L436 444 L492 462 L532 458 L590 482 L640 424 L682 440 L752 394" stroke="#19F0E0" stroke-width="19" fill="none" stroke-linejoin="round" stroke-linecap="round"/></g></g></svg></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="part">
+    <div class="wide">
+      <h2>He finds what deserves a look</h2>
+      <p>Press a button and give him a minute. Claude Code or Codex, whichever you have, goes through your holdings and the news. You get what is new, what is slipping, and what about your mix is worth a thought. The app's own figures stand beside each insight, with links to the pages behind it.</p>
+      <figure class="shot"><picture><source media="(max-width: 820px)" srcset="pictures/insights-phone.webp" width="1100" height="704"><img src="pictures/insights.webp" width="1920" height="1290" alt="The Insights page of the app, with made-up holdings. Argo Aerospace won a contract, Icarus Airlines has fallen six days in a row, and one fund carries almost a third of the portfolio."></picture></figure>
+    </div>
+  </section>
+
+  <section class="part dialogue">
+    <div class="wide">
+      <h2>A dialogue</h2>
+      <dl>
+        <dt>You</dt><dd>What moved my portfolio today?</dd>
+        <dt class="he">Stocrates</dt><dd>Argo Aerospace, mostly. It added 0.47 of the 0.66 points.</dd>
+        <dt>You</dt><dd>And Icarus?</dd>
+        <dt class="he">Stocrates</dt><dd>Lower for the sixth day in a row, while its industry rose.</dd>
+        <dt>You</dt><dd>So should I sell it?</dd>
+        <dt class="he">Stocrates</dt><dd>That is yours to answer. What would have to be true for you to still want it?</dd>
+      </dl>
+      <figure class="shot"><picture><source media="(max-width: 820px)" srcset="pictures/chat-phone.webp" width="1100" height="528"><img src="pictures/chat.webp" width="1920" height="1080" loading="lazy" alt="The chat of the app. It answers what moved the portfolio with a table, a link and a question back."></picture></figure>
+      <p class="aside">The companies here are made up. Icarus should have known.</p>
+    </div>
+  </section>
+
+  <section class="part stone">
+    <div class="wide">
+      <h2>He knows that he does not know everything</h2>
+      <ul>
+        <li><strong>Your broker is not connected</strong><p>You drop in the files that Schwab, Vanguard or Empower let you download. There is no login, and no order can be placed.</p></li>
+        <li><strong>Your dollar amounts stay with you</strong><p>An AI gets the names of your holdings and percentages, and only when you ask it something. It never gets a quantity or an amount.</p></li>
+        <li><strong>Every number has a source</strong><p>In an insight, a number has to come from the app or from a page that is linked. What fails the check is held back, and the page says how many were.</p></li>
+        <li><strong>He can still be wrong</strong><p>Prices come from Yahoo, or from Tiingo with a key of your own, and can be late. An AI can misread a page. This is no investment advice.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="wide">
+      <h2>The day, across all your accounts</h2>
+      <p>What each holding did today and over the last weeks, what moved the whole, and what has been slipping. There is a watchlist with charts beside it, and Claude Code or Codex can ask the app from a terminal too.</p>
+      <figure class="shot"><picture><source media="(max-width: 820px)" srcset="pictures/today-phone.webp" width="1100" height="857"><img src="pictures/today.webp" width="1920" height="1140" loading="lazy" alt="The Today page of the app: the change of the whole portfolio, what moved it most, and what is slipping."></picture></figure>
+    </div>
+  </section>
+
+  <section class="part dialogue" id="get">
+    <div class="wide">
+      <h2>Build it on your Mac</h2>
+      <p>You need <a href="https://rustup.rs">Rust</a>. For insights and the chat you also need <a href="https://code.claude.com/docs/en/setup">Claude Code</a> or <a href="https://developers.openai.com/codex/cli">Codex</a>, with your own account. Everything else works without them.</p>
+      <pre><code>git clone https://github.com/secondshift-labs/stocrates
+cd stocrates
+sh scripts/make-app.sh
+open target/release/Stocrates.app</code></pre>
+      <p>The first build takes a few minutes.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wide">
+    <p>Socrates wrote nothing down. <a href="https://github.com/secondshift-labs/stocrates">The code</a> is under the MIT License.</p>
+    <p>Stocrates is not connected with Anthropic, OpenAI, Yahoo, Tiingo, Hyperliquid, Schwab, Vanguard or Empower.</p>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,37 @@
+[package]
+name = "stocrates"
+description = "The Stocrates window, and the command that agents ask it with."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Lets the app start a sign-in to a new Claude account. It is off, because
+# Anthropic lets no other developer offer a login to Claude in an app of theirs.
+claude-accounts = []
+
+[dependencies]
+stocrates-core.workspace = true
+stocrates-sources.workspace = true
+stocrates-ai.workspace = true
+iced.workspace = true
+rfd.workspace = true
+tokio.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+clap.workspace = true
+rmcp.workspace = true
+futures-util.workspace = true
+
+# The menu bar's "Settings…" item.
+[target.'cfg(target_os = "macos")'.dependencies]
+muda.workspace = true
+
+[dev-dependencies]
+iced_test.workspace = true
+png.workspace = true
+tempfile.workspace = true

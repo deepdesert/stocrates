@@ -1,0 +1,46 @@
+{
+ "format_version": 1,
+ "at": "2026-01-01T15:12:00Z",
+ "by": "codex",
+ "prices_of": "2025-12-31",
+ "withheld": [],
+ "list": [
+  {
+   "symbol": "SAMPLED",
+   "name": "SAMPLE D COMPANY",
+   "kind": "find",
+   "title": "Sample D reports on 28 January",
+   "text": "The date is out. It is the largest single stock here, and it moved more than the market after each of its last three reports.",
+   "figures": [
+    {
+     "figure": "weight",
+     "value": "20.41"
+    },
+    {
+     "figure": "change_20d",
+     "value": "7.29"
+    }
+   ],
+   "sources": [
+    {
+     "title": "Sample D sets the date",
+     "url": "https://www.example.com/news/sample-d-date"
+    }
+   ]
+  },
+  {
+   "symbol": "SAMPLEB",
+   "name": "SAMPLE B FUND",
+   "kind": "slipping",
+   "title": "Sample B fell while its market rose",
+   "text": "The fall is small so far. Watch whether it goes on.",
+   "figures": [
+    {
+     "figure": "change_5d",
+     "value": "-1.96"
+    }
+   ],
+   "sources": []
+  }
+ ]
+}
