@@ -282,7 +282,7 @@ impl Chat {
                     .padding([8, 13])
                     .max_width(BUBBLE)
                     .style(move |_theme: &Theme| container::Style {
-                        background: Some(Background::Color(skin.side_select)),
+                        background: Some(Background::Color(skin.colors.select)),
                         border: border::rounded(14.0),
                         ..container::Style::default()
                     }),

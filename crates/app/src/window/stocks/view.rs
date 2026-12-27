@@ -58,7 +58,7 @@ fn bar<'a>(
             let over = matches!(status, button::Status::Hovered | button::Status::Pressed);
             button::Style {
                 background: if chosen {
-                    Some(Background::Color(skin.side_select))
+                    Some(Background::Color(skin.colors.select))
                 } else {
                     over.then_some(Background::Color(skin.hover))
                 },

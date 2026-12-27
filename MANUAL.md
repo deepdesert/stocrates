@@ -377,6 +377,10 @@ The code is in four crates:
 | `crates/ai` | Claude Code and Codex: accounts, quotas, chat, insights, skills and the questions they may ask. |
 | `crates/app` | The window, the command and the Doctor. |
 
+The look of the window is a crate of its own,
+[icing](https://github.com/deepdesert/crates/tree/main/icing), which other apps
+can use too.
+
 ```sh
 cargo run --release -p stocrates
 cargo test --workspace

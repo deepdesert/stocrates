@@ -4101,6 +4101,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "icing"
+version = "0.1.0"
+source = "git+https://github.com/deepdesert/crates?tag=icing-v0.1.0#ad70bf906766af9214accaa69adffc6fd94b8f39"
+dependencies = [
+ "iced",
+ "muda",
+]
+
+[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7622,6 +7631,7 @@ dependencies = [
  "futures-util",
  "iced",
  "iced_test",
+ "icing",
  "muda",
  "png 0.18.1",
  "rfd",

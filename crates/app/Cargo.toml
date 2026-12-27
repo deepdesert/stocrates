@@ -17,6 +17,7 @@ stocrates-core.workspace = true
 stocrates-sources.workspace = true
 stocrates-ai.workspace = true
 iced.workspace = true
+icing.workspace = true
 rfd.workspace = true
 tokio.workspace = true
 rust_decimal.workspace = true

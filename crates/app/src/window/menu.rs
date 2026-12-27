@@ -1,12 +1,13 @@
-//! The menus the system draws: the menu bar, and the menu that opens under
-//! the pointer. A Mac app's menus are the system's own, and the window library
-//! has no way to make them, so they are built here with the `muda` crate.
+//! The menus the system draws: the menu bar, which `icing` fills, and the menu
+//! that opens under the pointer. A Mac app's menus are the system's own, and the
+//! window library has no way to make them, so they are built with the `muda`
+//! crate.
 
 use super::{Message, ai, chat, skills, stocks};
 use iced::Task;
+use iced::futures::Stream;
 
-/// The id of the "Settings…" item.
-pub const SETTINGS: &str = "settings";
+pub use icing::menu::SETTINGS;
 
 /// A line of a menu that opens under the pointer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,80 +67,26 @@ pub fn pop_up(_entries: Vec<Entry>) -> Task<Message> {
     Task::none()
 }
 
-#[cfg(target_os = "macos")]
-pub use system::{events, install_once};
+/// Fills the menu bar once the app is running.
+pub fn install_once() {
+    icing::menu::install_once(icing::menu::App {
+        name: "Stocrates",
+        version: env!("CARGO_PKG_VERSION"),
+        copyright: Some("Copyright \u{A9} 2026 Haris Khan"),
+    });
+}
+
+/// The choices made in the menus, as messages to the window.
+pub fn events() -> impl Stream<Item = Message> {
+    icing::menu::events(message_of)
+}
 
 #[cfg(target_os = "macos")]
 mod system {
-    use super::{Entry, Message, SETTINGS, message_of};
-    use iced::futures::{SinkExt, Stream};
+    use super::Entry;
     use iced::window::raw_window_handle::RawWindowHandle;
-    use muda::accelerator::{Accelerator, CMD_OR_CTRL, Code};
-    use muda::{
-        AboutMetadata, ContextMenu, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
-    };
+    use muda::{ContextMenu, Menu, MenuItem, PredefinedMenuItem};
     use std::cell::RefCell;
-    use std::sync::{Arc, Once};
-
-    /// Fills the menu bar, the first time it is called. It is called on the
-    /// main thread, once the app is running: menus made before that are
-    /// replaced by the ones the system's window layer puts there on start.
-    pub fn install_once() {
-        static INSTALLED: Once = Once::new();
-        INSTALLED.call_once(|| {
-            // Without its menus the app still works: Command with the comma
-            // and the sidebar open Settings.
-            let _ = install();
-        });
-    }
-
-    fn install() -> Result<(), muda::Error> {
-        let about = AboutMetadata {
-            name: Some("Stocrates".to_string()),
-            version: Some(env!("CARGO_PKG_VERSION").to_string()),
-            ..AboutMetadata::default()
-        };
-        let app = Submenu::with_items(
-            "Stocrates",
-            true,
-            &[
-                &PredefinedMenuItem::about(None, Some(about)),
-                &PredefinedMenuItem::separator(),
-                &MenuItem::with_id(
-                    SETTINGS,
-                    "Settings\u{2026}",
-                    true,
-                    Some(Accelerator::new(CMD_OR_CTRL, Code::Comma)),
-                ),
-                &PredefinedMenuItem::separator(),
-                &PredefinedMenuItem::services(None),
-                &PredefinedMenuItem::separator(),
-                &PredefinedMenuItem::hide(None),
-                &PredefinedMenuItem::hide_others(None),
-                &PredefinedMenuItem::show_all(None),
-                &PredefinedMenuItem::separator(),
-                &PredefinedMenuItem::quit(None),
-            ],
-        )?;
-        let window = Submenu::with_items(
-            "Window",
-            true,
-            &[
-                &PredefinedMenuItem::minimize(None),
-                &PredefinedMenuItem::zoom(None),
-                &PredefinedMenuItem::separator(),
-                &PredefinedMenuItem::close_window(None),
-            ],
-        )?;
-        let menu = Menu::new();
-        menu.append(&app)?;
-        menu.append(&window)?;
-        menu.init_for_nsapp();
-        window.set_as_windows_menu_for_nsapp();
-        // The menu bar points at these for as long as the app runs.
-        std::mem::forget((menu, app, window));
-        Ok(())
-    }
 
     thread_local! {
         /// The menu opened last. It is kept until the next one opens, since
@@ -178,21 +125,6 @@ mod system {
             menu.show_context_menu_for_nsview(handle.ns_view.as_ptr(), None);
         }
         OPENED.with(|opened| opened.replace(Some(menu)));
-    }
-
-    /// The choices made in the menus, as messages to the window.
-    pub fn events() -> impl Stream<Item = Message> {
-        iced::stream::channel(8, async move |mut output| {
-            let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
-            MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
-                let _ = sender.send(event);
-            })));
-            while let Some(event) = receiver.recv().await {
-                if let Some(message) = message_of(event.id().as_ref()) {
-                    let _ = output.send(message).await;
-                }
-            }
-        })
     }
 }
 

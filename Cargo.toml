@@ -15,6 +15,7 @@ publish = false
 stocrates-core = { path = "crates/core" }
 stocrates-sources = { path = "crates/sources" }
 stocrates-ai = { path = "crates/ai" }
+icing = { git = "https://github.com/deepdesert/crates", tag = "icing-v0.1.0", features = ["menu"] }
 iced = { version = "0.14", features = ["tokio", "canvas", "svg", "markdown"] }
 # For the tests only: it presses the buttons of a view without a window.
 iced_test = "0.14"
@@ -44,3 +45,7 @@ clap = "4.6"
 rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io"] }
 rfd = "0.18"
 png = "0.18"
+
+# Line numbers are enough for a crash report, and the build folder stays small.
+[profile.dev]
+debug = "line-tables-only"

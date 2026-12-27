@@ -1,88 +1,40 @@
-//! The look of the window: its colours, its type, its icons and the controls
-//! every part is built from.
+//! The look of the window: its colours, its icons and the controls that only
+//! this app has. The rest of the look, which the author's other apps share, is
+//! the crate `icing`.
 //!
-//! The window is drawn as a Mac app is: the system font at 13 points, a
-//! sidebar at the left that runs up under the window's three buttons, panes
-//! that scroll on their own, and controls in the shapes the system uses. A
-//! colour other than the accent always means something: a rise, a fall, or
+//! A colour other than the accent always means something: a rise, a fall, or
 //! "check this". In the Doctor, the first two stand for what works and what
 //! does not.
 
 use super::Message;
-use iced::font::{Family, Stretch, Style as FontStyle, Weight};
 use iced::overlay::menu;
 use iced::theme::{Mode, Palette};
-use iced::widget::{
-    Space, button, container, mouse_area, pick_list, row, scrollable, svg, text, text_input,
-    toggler, tooltip,
-};
+use iced::widget::{Space, button, container, mouse_area, pick_list, row, svg, text, text_input};
 use iced::{
-    Background, Border, Center, Color, Element, Fill, FillPortion, Font, Length, Shadow, Theme,
-    Vector, border,
+    Background, Border, Center, Color, Element, Fill, FillPortion, Shadow, Theme, Vector, border,
 };
+use icing::{Colors, Glyph, Knob, Paint, Segments, Side, drawing, drawings, rgb, rgba};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
+use std::ops::Deref;
 use stocrates_ai::Provider;
 
-const fn system(weight: Weight) -> Font {
-    Font {
-        family: Family::Name(".SF NS"),
-        weight,
-        stretch: Stretch::Normal,
-        style: FontStyle::Normal,
-    }
-}
+pub use icing::font::{BODY as TEXT, FIGURE, FIGURE_MEDIUM, MEDIUM, STRONG};
+pub use icing::{
+    Press, cut, divider, fit, group, head, hint, icon, one_line, push_button, scroll, separator,
+    side_heading, side_item, small, title, tool_button, width_of as room_for,
+};
 
-const fn figures(weight: Weight) -> Font {
-    Font {
-        family: Family::Name("Helvetica Neue"),
-        weight,
-        stretch: Stretch::Normal,
-        style: FontStyle::Normal,
-    }
-}
-
-/// The system font, for everything that is read as words.
-pub const TEXT: Font = system(Weight::Normal);
-pub const MEDIUM: Font = system(Weight::Medium);
-pub const STRONG: Font = system(Weight::Semibold);
-/// Figures in columns. The system font's digits differ in width, so a column
-/// of them would not line up. Helvetica Neue's all share one.
-pub const FIGURE: Font = figures(Weight::Normal);
-pub const FIGURE_MEDIUM: Font = figures(Weight::Medium);
-
-/// The colours of one appearance. The dark and the light one were each
-/// chosen, and neither is the other turned over.
+/// The colours of one appearance: those that every window has, and those that
+/// say something here.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Skin {
-    pub dark: bool,
-    /// The window, behind the panes.
-    pub window: Color,
-    /// The sidebar, which floats on the window.
-    pub sidebar: Color,
-    /// A box that groups things in a pane.
-    pub group: Color,
-    /// The edge of the sidebar and of a box.
-    pub edge: Color,
-    /// The line between two rows or two parts.
-    pub separator: Color,
+    pub colors: Colors,
     /// Every second row of a table.
     pub stripe: Color,
-    /// A row or a control under the pointer.
-    pub hover: Color,
     /// The chosen row of a table, and the text on it.
     pub select: Color,
     pub select_ink: Color,
-    /// The chosen item of the sidebar.
-    pub side_select: Color,
-    /// A push button.
-    pub control: Color,
-    /// Text: what is read, what explains it, and what can be skipped.
-    pub ink: Color,
-    pub ink2: Color,
-    pub ink3: Color,
-    /// The system's accent: icons in the sidebar and the default button.
-    pub accent: Color,
     /// A rise and a fall, as text and as the fill of a bar. The two fills
     /// stay apart for a reader who cannot tell red from green.
     pub gain: Color,
@@ -100,32 +52,26 @@ pub struct Skin {
     pub scrim: Color,
 }
 
-const fn rgb(hex: u32) -> Color {
-    Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+impl Deref for Skin {
+    type Target = Colors;
+
+    fn deref(&self) -> &Colors {
+        &self.colors
+    }
 }
 
-const fn rgba(hex: u32, alpha: f32) -> Color {
-    Color::from_rgba8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8, alpha)
+impl Paint for Skin {
+    fn colors(self, _theme: &Theme) -> Colors {
+        self.colors
+    }
 }
 
 impl Skin {
     pub const DARK: Skin = Skin {
-        dark: true,
-        window: rgb(0x1E1E1E),
-        sidebar: rgb(0x2A2A2C),
-        group: rgb(0x262628),
-        edge: rgba(0xFFFFFF, 0.09),
-        separator: rgba(0xFFFFFF, 0.10),
+        colors: Colors::DARK,
         stripe: rgba(0xFFFFFF, 0.03),
-        hover: rgba(0xFFFFFF, 0.06),
         select: rgb(0x0A5FD4),
         select_ink: rgb(0xFFFFFF),
-        side_select: rgba(0xFFFFFF, 0.11),
-        control: rgba(0xFFFFFF, 0.13),
-        ink: rgb(0xE8E8EA),
-        ink2: rgb(0xA0A0A6),
-        ink3: rgb(0x7E7E84),
-        accent: rgb(0x2B8CFF),
         gain: rgb(0x4CC7B9),
         gain_mark: rgb(0x26A69A),
         loss: rgb(0xF47F7C),
@@ -139,22 +85,10 @@ impl Skin {
     };
 
     pub const LIGHT: Skin = Skin {
-        dark: false,
-        window: rgb(0xFFFFFF),
-        sidebar: rgb(0xEEEEF0),
-        group: rgb(0xF5F5F7),
-        edge: rgba(0x000000, 0.08),
-        separator: rgba(0x000000, 0.10),
+        colors: Colors::LIGHT,
         stripe: rgba(0x000000, 0.025),
-        hover: rgba(0x000000, 0.045),
         select: rgb(0x0A60D8),
         select_ink: rgb(0xFFFFFF),
-        side_select: rgba(0x000000, 0.08),
-        control: rgba(0x000000, 0.07),
-        ink: rgb(0x1D1D1F),
-        ink2: rgb(0x66666B),
-        ink3: rgb(0x86868B),
-        accent: rgb(0x0A70E8),
         gain: rgb(0x087268),
         gain_mark: rgb(0x0F8F84),
         loss: rgb(0xB82A29),
@@ -285,18 +219,7 @@ pub enum Icon {
     Waiting,
 }
 
-macro_rules! drawing {
-    ($body:literal) => {
-        concat!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">"##,
-            $body,
-            "</svg>"
-        )
-        .as_bytes()
-    };
-}
-
-impl Icon {
+impl Glyph for Icon {
     fn bytes(self) -> &'static [u8] {
         match self {
             Icon::Today => {
@@ -317,19 +240,13 @@ impl Icon {
             Icon::Import => drawing!(
                 r#"<path d="M8 2.2v7.4M5.2 6.9 8 9.7l2.8-2.8M2.4 10.6v2c0 .5.4.9.9.9h9.4c.5 0 .9-.4.9-.9v-2"/>"#
             ),
-            Icon::Refresh => drawing!(
-                r#"<path d="M13.3 8.2a5.3 5.3 0 1 1-1.7-4"/><polyline points="12.1,1.7 12.1,4.5 9.3,4.5"/>"#
-            ),
-            Icon::Stop => {
-                drawing!(r#"<rect x="4.2" y="4.2" width="7.6" height="7.6" rx="1.4"/>"#)
-            }
+            Icon::Refresh => drawings::REFRESH,
+            Icon::Stop => drawings::STOP,
             Icon::Copy => drawing!(
                 r#"<rect x="5.4" y="5.4" width="8.2" height="8.2" rx="1.7"/><path d="M10.6 5.4V3.7c0-.7-.5-1.2-1.2-1.2H3.7c-.7 0-1.2.5-1.2 1.2v5.7c0 .7.5 1.2 1.2 1.2h1.7"/>"#
             ),
-            Icon::Warning => drawing!(
-                r#"<path d="M8 2.4 14.3 13H1.7z"/><path d="M8 6.6v3"/><path d="M8 11.2h.01" stroke-width="1.8"/>"#
-            ),
-            Icon::Close => drawing!(r#"<path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/>"#),
+            Icon::Warning => drawings::WARNING,
+            Icon::Close => drawings::CLOSE,
             Icon::Up => drawing!(r#"<path d="M4.4 9.8 8 6.2l3.6 3.6"/>"#),
             Icon::Down => drawing!(r#"<path d="M4.4 6.2 8 9.8l3.6-3.6"/>"#),
             Icon::Settings => drawing!(
@@ -421,15 +338,6 @@ impl Icon {
     }
 }
 
-/// An icon, in a colour and at a size.
-pub fn icon<'a>(which: Icon, size: f32, color: Color) -> Element<'a, Message> {
-    svg(svg::Handle::from_memory(which.bytes()))
-        .width(size)
-        .height(size)
-        .style(move |_theme: &Theme, _status| svg::Style { color: Some(color) })
-        .into()
-}
-
 /// Stocrates himself, as on the app's icon.
 pub fn portrait<'a>(size: f32) -> Element<'a, Message> {
     const HIM: &[u8] = include_bytes!("../../assets/icon.svg");
@@ -470,181 +378,6 @@ pub fn mark<'a>(_provider: Provider, size: f32, lit: bool, skin: Skin) -> Elemen
 
 // -------------------------------------------------------------- controls
 
-/// An item of the sidebar: an icon in the accent colour, a name, and a count
-/// at the right when there is one. The chosen item sits on a rounded bar.
-pub fn side_item<'a>(
-    which: Icon,
-    label: &'a str,
-    count: Option<usize>,
-    chosen: bool,
-    enabled: bool,
-    message: Message,
-    skin: Skin,
-) -> Element<'a, Message> {
-    let ink = if enabled { skin.ink } else { skin.ink3 };
-    let mut line = row![
-        icon(which, 15.0, if enabled { skin.accent } else { skin.ink3 }),
-        text(label).size(13).color(ink),
-        Space::new().width(Fill)
-    ]
-    .spacing(8)
-    .align_y(Center);
-    if let Some(count) = count.filter(|c| *c > 0) {
-        line = line.push(
-            text(count.to_string())
-                .size(12)
-                .font(FIGURE)
-                .color(skin.ink2),
-        );
-    }
-    button(line)
-        .padding([6, 9])
-        .width(Fill)
-        .on_press_maybe(enabled.then_some(message))
-        .style(move |_theme: &Theme, status: button::Status| {
-            let over = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
-                background: if chosen {
-                    Some(Background::Color(skin.side_select))
-                } else if over {
-                    Some(Background::Color(skin.hover))
-                } else {
-                    None
-                },
-                text_color: ink,
-                border: border::rounded(6.0),
-                ..button::Style::default()
-            }
-        })
-        .into()
-}
-
-/// A heading in the sidebar.
-pub fn side_heading<'a>(label: &'a str, skin: Skin) -> Element<'a, Message> {
-    container(text(label).size(11).font(STRONG).color(skin.ink3))
-        .padding([4, 9])
-        .into()
-}
-
-/// A button in the toolbar: an icon with no border, which lights up under
-/// the pointer and says what it does after a moment.
-pub fn tool_button<'a>(
-    which: Icon,
-    says: &'a str,
-    message: Option<Message>,
-    skin: Skin,
-) -> Element<'a, Message> {
-    let enabled = message.is_some();
-    let face = button(icon(
-        which,
-        16.0,
-        if enabled { skin.ink } else { skin.ink3 },
-    ))
-    .padding([6, 8])
-    .on_press_maybe(message)
-    .style(move |_theme: &Theme, status: button::Status| {
-        let over = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        button::Style {
-            background: over.then_some(Background::Color(skin.hover)),
-            border: border::rounded(7.0),
-            ..button::Style::default()
-        }
-    });
-    hint(face, says, tooltip::Position::Bottom, skin)
-}
-
-/// A control with words that show beside it after a moment under the pointer.
-pub fn hint<'a>(
-    face: impl Into<Element<'a, Message>>,
-    says: impl text::IntoFragment<'a>,
-    side: tooltip::Position,
-    skin: Skin,
-) -> Element<'a, Message> {
-    tooltip(
-        face,
-        container(text(says).size(11).color(skin.ink))
-            .padding([4, 8])
-            .style(move |_theme: &Theme| container::Style {
-                background: Some(Background::Color(skin.sidebar)),
-                border: border::rounded(5.0).color(skin.edge).width(1.0),
-                shadow: Shadow {
-                    color: rgba(0x000000, 0.3),
-                    offset: Vector::new(0.0, 2.0),
-                    blur_radius: 8.0,
-                },
-                ..container::Style::default()
-            }),
-        side,
-    )
-    .gap(4)
-    .into()
-}
-
-/// How a push button looks: the default one of a part, which takes the
-/// accent, or any other.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Press {
-    Default,
-    Plain,
-    /// It takes something away.
-    Danger,
-}
-
-/// A push button, in the shape and size the system gives one.
-pub fn push_button<'a>(
-    label: &'a str,
-    press: Press,
-    message: Option<Message>,
-    skin: Skin,
-) -> Element<'a, Message> {
-    let enabled = message.is_some();
-    button(text(label).size(13).font(if press == Press::Default {
-        MEDIUM
-    } else {
-        TEXT
-    }))
-    .padding([4, 14])
-    .on_press_maybe(message)
-    .style(move |_theme: &Theme, status: button::Status| {
-        let over = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        let (fill, ink) = match press {
-            Press::Default if enabled => (
-                if over {
-                    Color {
-                        a: 0.88,
-                        ..skin.accent
-                    }
-                } else {
-                    skin.accent
-                },
-                Color::WHITE,
-            ),
-            Press::Danger if enabled => (
-                if over { skin.loss_mark } else { skin.loss_fill },
-                Color::WHITE,
-            ),
-            _ => (
-                if over && enabled {
-                    Color {
-                        a: skin.control.a * 1.5,
-                        ..skin.control
-                    }
-                } else {
-                    skin.control
-                },
-                if enabled { skin.ink } else { skin.ink3 },
-            ),
-        };
-        button::Style {
-            background: Some(Background::Color(fill)),
-            text_color: ink,
-            border: border::rounded(6.0),
-            ..button::Style::default()
-        }
-    })
-    .into()
-}
-
 /// Words that can be pressed, without a frame.
 pub fn quiet<'a>(
     face: impl Into<Element<'a, Message>>,
@@ -664,53 +397,16 @@ pub fn quiet<'a>(
     )
 }
 
-/// A switch between choices in the shape of a capsule: black, with the chosen
-/// side in white. The investor asked for the switch between the two rankings
-/// of the movers to look like this.
+/// A switch between choices in the shape of a capsule. The investor asked for
+/// the switch between the two rankings of the movers to look like this.
 pub fn island<'a, T: Copy + PartialEq + 'a>(
     choices: &[(T, &'a str)],
     current: T,
     message: impl Fn(T) -> Message + 'a,
     skin: Skin,
 ) -> Element<'a, Message> {
-    let mut sides = row![].spacing(2);
-    for (choice, label) in choices {
-        let on = *choice == current;
-        sides = sides.push(
-            button(text(*label).size(12).font(MEDIUM))
-                .padding([5, 14])
-                .on_press(message(*choice))
-                .style(move |_theme: &Theme, status: button::Status| {
-                    let over = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                    button::Style {
-                        background: Some(Background::Color(if on {
-                            Color::WHITE
-                        } else if over {
-                            rgb(0x2A2A2C)
-                        } else {
-                            Color::TRANSPARENT
-                        })),
-                        text_color: if on { Color::BLACK } else { rgb(0xC9C9CE) },
-                        border: border::rounded(999.0),
-                        ..button::Style::default()
-                    }
-                }),
-        );
-    }
-    container(sides)
-        .padding(3)
-        .style(move |_theme: &Theme| container::Style {
-            background: Some(Background::Color(Color::BLACK)),
-            border: border::rounded(999.0)
-                .color(if skin.dark {
-                    rgba(0xFFFFFF, 0.16)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .width(1.0),
-            ..container::Style::default()
-        })
-        .into()
+    let sides = choices.iter().map(|(value, name)| Side::new(*value, *name));
+    icing::island(sides, &current, 14.0, message, skin)
 }
 
 /// A pop-up button: it shows the choice made, and opens a menu of the others.
@@ -821,8 +517,7 @@ pub fn field<'a>(
         })
 }
 
-/// A switch between a few choices in the shape the system gives one in a
-/// settings row: a grey bar with the chosen part raised.
+/// A choice between a few words, as in a settings row of the system.
 pub fn segmented<'a, T: Copy + PartialEq + 'a>(
     choices: &[(T, &'a str)],
     current: T,
@@ -832,7 +527,7 @@ pub fn segmented<'a, T: Copy + PartialEq + 'a>(
     segmented_wide(choices, current, message, 14.0, skin)
 }
 
-/// The same switch with so much room at each side of its words.
+/// The same with so much room at each side of the words.
 pub fn segmented_wide<'a, T: Copy + PartialEq + 'a>(
     choices: &[(T, &'a str)],
     current: T,
@@ -840,51 +535,11 @@ pub fn segmented_wide<'a, T: Copy + PartialEq + 'a>(
     side: f32,
     skin: Skin,
 ) -> Element<'a, Message> {
-    let mut parts = row![].spacing(2);
-    for (choice, label) in choices {
-        let on = *choice == current;
-        parts = parts.push(
-            button(text(*label).size(12).font(if on { MEDIUM } else { TEXT }))
-                .padding([3.0, side])
-                .on_press(message(*choice))
-                .style(move |_theme: &Theme, status: button::Status| {
-                    let over = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                    button::Style {
-                        background: Some(Background::Color(if on {
-                            if skin.dark {
-                                rgba(0xFFFFFF, 0.24)
-                            } else {
-                                rgb(0xFFFFFF)
-                            }
-                        } else if over {
-                            skin.hover
-                        } else {
-                            Color::TRANSPARENT
-                        })),
-                        text_color: if on { skin.ink } else { skin.ink2 },
-                        border: border::rounded(5.0),
-                        shadow: if on && !skin.dark {
-                            Shadow {
-                                color: rgba(0x000000, 0.16),
-                                offset: Vector::new(0.0, 1.0),
-                                blur_radius: 2.0,
-                            }
-                        } else {
-                            Shadow::default()
-                        },
-                        ..button::Style::default()
-                    }
-                }),
-        );
-    }
-    container(parts)
-        .padding(2)
-        .style(move |_theme: &Theme| container::Style {
-            background: Some(Background::Color(skin.control)),
-            border: border::rounded(7.0),
-            ..container::Style::default()
-        })
-        .into()
+    let look = Segments {
+        padding: [3.0, side],
+        ..Segments::RAISED
+    };
+    icing::segmented(choices.iter().copied(), current, Some(message), look, skin)
 }
 
 /// The system's switch for something that is on or off. Without a message it
@@ -894,28 +549,7 @@ pub fn switch<'a>(
     message: Option<impl Fn(bool) -> Message + 'a>,
     skin: Skin,
 ) -> Element<'a, Message> {
-    let fixed = message.is_none();
-    toggler(on)
-        .size(17)
-        .on_toggle_maybe(message)
-        .style(move |_theme: &Theme, _status| {
-            let fill = if on { skin.accent } else { skin.control };
-            toggler::Style {
-                background: Background::Color(fill),
-                background_border_width: 0.0,
-                background_border_color: Color::TRANSPARENT,
-                foreground: Background::Color(Color {
-                    a: if fixed { 0.35 } else { 1.0 },
-                    ..Color::WHITE
-                }),
-                foreground_border_width: 0.0,
-                foreground_border_color: Color::TRANSPARENT,
-                text_color: None,
-                border_radius: None,
-                padding_ratio: 0.1,
-            }
-        })
-        .into()
+    icing::switch(on, message, Knob::White, skin)
 }
 
 /// A small label on a row, such as "Slipping".
@@ -927,34 +561,6 @@ pub fn badge<'a>(label: impl text::IntoFragment<'a>, color: Color) -> Element<'a
             border: border::rounded(4.0),
             ..container::Style::default()
         })
-        .into()
-}
-
-/// A box that groups things in a pane.
-pub fn group<'a>(
-    content: impl Into<Element<'a, Message>>,
-    skin: Skin,
-) -> container::Container<'a, Message> {
-    container(content).style(move |_theme: &Theme| container::Style {
-        background: Some(Background::Color(skin.group)),
-        border: border::rounded(10.0).color(skin.edge).width(1.0),
-        ..container::Style::default()
-    })
-}
-
-/// A line across, one pixel thick.
-pub fn separator<'a>(skin: Skin) -> Element<'a, Message> {
-    block(skin.separator, border::radius(0.0))
-        .width(Fill)
-        .height(1)
-        .into()
-}
-
-/// A line down, one pixel thick.
-pub fn divider<'a>(skin: Skin) -> Element<'a, Message> {
-    block(skin.separator, border::radius(0.0))
-        .width(1)
-        .height(Fill)
         .into()
 }
 
@@ -1088,48 +694,6 @@ pub fn gauge<'a>(share: f64, color: Color, height: f32, skin: Skin) -> Element<'
         .into()
 }
 
-/// The scroll bar: thin, and faint until the pointer is on it.
-pub fn scroll_style(skin: Skin) -> impl Fn(&Theme, scrollable::Status) -> scrollable::Style {
-    move |theme, status| {
-        let mut style = scrollable::default(theme, status);
-        let over = matches!(
-            status,
-            scrollable::Status::Hovered {
-                is_vertical_scrollbar_hovered: true,
-                ..
-            } | scrollable::Status::Dragged { .. }
-        );
-        let rail = scrollable::Rail {
-            background: None,
-            border: border::rounded(4.0),
-            scroller: scrollable::Scroller {
-                background: Background::Color(if over { skin.ink3 } else { skin.control }),
-                border: border::rounded(4.0),
-            },
-        };
-        style.container = container::Style::default();
-        style.vertical_rail = rail;
-        style.horizontal_rail = rail;
-        style
-    }
-}
-
-/// A pane that scrolls on its own.
-pub fn scroll<'a>(
-    content: impl Into<Element<'a, Message>>,
-    skin: Skin,
-) -> scrollable::Scrollable<'a, Message> {
-    scrollable(content)
-        .direction(scrollable::Direction::Vertical(
-            scrollable::Scrollbar::new()
-                .width(6)
-                .scroller_width(6)
-                .margin(2),
-        ))
-        .style(scroll_style(skin))
-        .width(Fill)
-}
-
 /// What dims the window behind a sheet, and takes every click meant for it.
 pub fn scrim<'a>(skin: Skin) -> Element<'a, Message> {
     iced::widget::opaque(mouse_area(
@@ -1195,67 +759,7 @@ pub fn notice<'a>(words: &'a str, dismiss: Message, skin: Skin) -> Element<'a, M
     .into()
 }
 
-/// The head of a column, as words.
-pub fn head<'a>(label: &'a str, skin: Skin) -> iced::widget::Text<'a> {
-    text(label).size(11).font(MEDIUM).color(skin.ink2)
-}
-
-/// The title of a part of a pane.
-pub fn title<'a>(label: impl Into<String>, skin: Skin) -> iced::widget::Text<'a> {
-    text(label.into()).size(13).font(STRONG).color(skin.ink)
-}
-
-/// Small print.
-pub fn small<'a>(words: impl Into<String>, skin: Skin) -> iced::widget::Text<'a> {
-    text(words.into()).size(11).color(skin.ink2)
-}
-
 /// A figure in a column.
-pub fn figure<'a>(words: impl Into<String>, color: Color) -> iced::widget::Text<'a> {
-    text(words.into()).size(13).font(FIGURE).color(color)
-}
-
-/// Words that keep to one line and are cut at the edge of their cell.
-pub fn one_line<'a>(words: impl Into<String>, size: f32, color: Color) -> iced::widget::Text<'a> {
-    text(words.into())
-        .size(size)
-        .color(color)
-        .wrapping(text::Wrapping::None)
-}
-
-/// How wide a letter of the system font is on average, as a share of the size of
-/// the type.
-const LETTER: f32 = 0.485;
-
-/// About how much room words take on one line.
-pub fn room_for(words: &str, size: f32) -> f32 {
-    words.chars().count() as f32 * size * LETTER
-}
-
-/// As many of the words as about fit in this room, with an ellipsis when some
-/// are left out.
-pub fn cut(words: &str, size: f32, room: f32) -> String {
-    let room = (room / (size * LETTER)).floor().max(1.0) as usize;
-    if words.chars().count() <= room {
-        return words.to_string();
-    }
-    let mut cut: String = words.chars().take(room.saturating_sub(1)).collect();
-    cut.truncate(cut.trim_end().len());
-    cut.push('\u{2026}');
-    cut
-}
-
-/// Words on one line that end in an ellipsis when the cell has no room for
-/// all of them.
-pub fn fit<'a>(words: String, size: f32, font: Font, color: Color) -> Element<'a, Message> {
-    iced::widget::responsive(move |area| {
-        text(cut(&words, size, area.width))
-            .size(size)
-            .font(font)
-            .color(color)
-            .wrapping(text::Wrapping::None)
-            .into()
-    })
-    .height(Length::Fixed((size * 1.35).ceil()))
-    .into()
+pub fn figure<'a>(words: impl text::IntoFragment<'a>, color: Color) -> iced::widget::Text<'a> {
+    icing::figure(words, 13.0, color)
 }

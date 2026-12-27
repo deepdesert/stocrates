@@ -136,8 +136,7 @@ fn sidebar<'a>(shown: &Shown<'a>, skin: Skin) -> Element<'a, Message> {
             to.title(),
             count,
             shown.section == to,
-            true,
-            Message::Settings(to),
+            Some(Message::Settings(to)),
             skin,
         )
     };
@@ -149,8 +148,7 @@ fn sidebar<'a>(shown: &Shown<'a>, skin: Skin) -> Element<'a, Message> {
             "Back to app",
             None,
             false,
-            true,
-            Message::CloseSettings,
+            Some(Message::CloseSettings),
             skin
         ),
         Space::new().height(12),
@@ -338,7 +336,7 @@ fn words<'a>(
 ) -> Element<'a, Message> {
     column![
         text(label.into()).size(13).font(MEDIUM).color(skin.ink),
-        small(about, skin)
+        small(about.into(), skin)
     ]
     .spacing(2)
     .into()
