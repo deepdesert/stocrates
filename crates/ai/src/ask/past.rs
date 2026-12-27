@@ -294,6 +294,111 @@ fn dated(date: Date) -> String {
     format!("{} {}", dates::short_text(date), date.year())
 }
 
+/// What is lost in the sums of a computer, in percent.
+const DUST: f64 = 1e-9;
+
+/// How often a course got from a day's close to a level within so many trading
+/// days, in percent of the days it can be told for.
+fn reached(days: &[(Date, f64)], level: f64, within: usize) -> Option<f64> {
+    let starts = days.len().checked_sub(within).filter(|n| *n > 0)?;
+    let got_there = |start: &usize| {
+        days[start + 1..=start + within.min(days.len() - 1 - start)]
+            .iter()
+            .any(|(_, price)| {
+                let change = (price / days[*start].1 - 1.0) * 100.0;
+                if level < 0.0 {
+                    change <= level + DUST
+                } else {
+                    change >= level - DUST
+                }
+            })
+    };
+    let hits = (0..starts).filter(got_there).count();
+    Some(hits as f64 * 100.0 / starts as f64)
+}
+
+/// Which came first within so many trading days, a fall or a rise by so much:
+/// the fall, the rise or neither, in percent of the days it can be told for.
+fn first_of(days: &[(Date, f64)], fall: f64, rise: f64, within: usize) -> Option<[f64; 3]> {
+    let starts = days.len().checked_sub(within).filter(|n| *n > 0)?;
+    let mut count = [0usize; 3];
+    for start in 0..starts {
+        let after = &days[start + 1..days.len().min(start + within + 1)];
+        let changes = after.iter().map(|(_, price)| price / days[start].1 - 1.0);
+        let first = changes
+            .map(|change| change * 100.0)
+            .find(|change| *change <= DUST - fall || *change >= rise - DUST);
+        count[match first {
+            Some(change) if change < 0.0 => 0,
+            Some(_) => 1,
+            None => 2,
+        }] += 1;
+    }
+    Some(count.map(|n| n as f64 * 100.0 / starts as f64))
+}
+
+/// How often a symbol got so far in its past: a table of levels, and the two
+/// that were asked about against each other.
+pub fn odds(
+    series: &Series,
+    fall: Option<f64>,
+    rise: Option<f64>,
+    within: usize,
+) -> Result<String, String> {
+    const LEVELS: [f64; 10] = [-20.0, -15.0, -10.0, -8.0, -5.0, 5.0, 8.0, 10.0, 15.0, 20.0];
+    const SPANS: [usize; 3] = [10, 21, 63];
+    let all = &series.days[..];
+    let lately = &all[all.len().saturating_sub(YEAR as usize)..];
+    let (Some(first), Some(last)) = (all.first(), all.last()) else {
+        return Err(too_little(&series.symbol));
+    };
+    if all.len() < 2 * SPANS[2] {
+        return Err(too_little(&series.symbol));
+    }
+    let word = |value: Option<f64>| value.map_or("-".to_string(), |v| format!("{v:.0}%"));
+    let both = |level: f64, within: usize| {
+        let of = |days| word(reached(days, level, within));
+        format!("{} ({})", of(all), of(lately))
+    };
+    let mut said = format!(
+        "{}: how often its close got so far from any one day's close, over all the days from {} to \
+         {} and, in brackets, over the last year alone. Payouts are counted in.\n\nchange | within {} \
+         trading days | within {} | within {}\n",
+        series.symbol,
+        dated(first.0),
+        dated(last.0),
+        SPANS[0],
+        SPANS[1],
+        SPANS[2]
+    );
+    let mut levels: Vec<f64> = LEVELS.to_vec();
+    levels.extend(fall.map(|fall| -fall));
+    levels.extend(rise);
+    levels.sort_by(f64::total_cmp);
+    levels.dedup();
+    for level in levels {
+        let cells: Vec<String> = SPANS.iter().map(|within| both(level, *within)).collect();
+        let _ = writeln!(said, "{level:+}% | {}", cells.join(" | "));
+    }
+    let (fall, rise) = (fall.unwrap_or(8.0), rise.unwrap_or(8.0));
+    let races = first_of(all, fall, rise, within).zip(first_of(lately, fall, rise, within));
+    if let Some((all, lately)) = races {
+        let _ = writeln!(
+            said,
+            "\nWithin {within} trading days, a fall of {fall}% against a rise of {rise}%: the fall came \
+             first in {:.0}% ({:.0}%), the rise in {:.0}% ({:.0}%), and neither came in {:.0}% \
+             ({:.0}%).",
+            all[0], lately[0], all[1], lately[1], all[2], lately[2]
+        );
+    }
+    said.push_str(
+        "\nThis counts what happened and is no forecast. The days overlap, so there are far fewer \
+         separate cases than days, and one big move is counted many times. Within a day the price \
+         went further than its close.\n",
+    );
+    Ok(said)
+}
+
 fn too_little(symbol: &str) -> String {
     format!("{symbol}: there is too little history over this range.")
 }
@@ -508,6 +613,34 @@ mod tests {
         let both: Vec<f64> = (0..200).map(|i| 100.0 + f64::from(i % 2)).collect();
         let middle = rsi(&series("A", from, &both).days).unwrap();
         assert!((middle - 50.0).abs() < 4.0, "{middle}");
+    }
+
+    #[test]
+    fn what_came_before_is_counted_and_what_came_first() {
+        let from = date!(2026 - 01 - 01);
+        // From 100 it falls to 90 and then rises to 110.
+        let one = series("A", from, &[100.0, 95.0, 90.0, 110.0, 110.0]);
+        // Two starting days have three days after them.
+        assert_eq!(reached(&one.days, -10.0, 3), Some(50.0));
+        assert_eq!(reached(&one.days, -5.0, 3), Some(100.0));
+        assert_eq!(reached(&one.days, 10.0, 3), Some(100.0));
+        assert_eq!(reached(&one.days, 50.0, 3), Some(0.0));
+        assert_eq!(reached(&one.days, 5.0, 9), None);
+        assert_eq!(first_of(&one.days, 5.0, 5.0, 3), Some([100.0, 0.0, 0.0]));
+        assert_eq!(first_of(&one.days, 6.0, 10.0, 3), Some([50.0, 50.0, 0.0]));
+        assert_eq!(first_of(&one.days, 50.0, 50.0, 3), Some([0.0, 0.0, 100.0]));
+        assert!(
+            odds(&one, None, None, 21)
+                .unwrap_err()
+                .contains("too little")
+        );
+        let wave: Vec<f64> = (0..400).map(|i| 100.0 + f64::from(i % 20)).collect();
+        let said = odds(&series("A", from, &wave), Some(7.5), Some(6.0), 21).unwrap();
+        assert!(said.contains("-7.5% | "), "{said}");
+        assert!(
+            said.contains("a fall of 7.5% against a rise of 6%"),
+            "{said}"
+        );
     }
 
     #[test]

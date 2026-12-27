@@ -35,6 +35,7 @@ fn schema(command: &Command) -> Map<String, Value> {
                     "items": {"type": "string"},
                     "description": about,
                 }),
+                Shape::Number => json!({"type": "number", "description": about}),
                 Shape::OneOf(words) => json!({
                     "type": "string",
                     "enum": words,

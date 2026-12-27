@@ -15,7 +15,8 @@ use std::time::Duration;
 use stocrates_ai::ask;
 use stocrates_ai::ask::skills::Skill;
 use stocrates_ai::chat::{Step, Tools};
-use stocrates_ai::{Provider, Tool};
+use stocrates_ai::knows::{Allowed, Knows};
+use stocrates_ai::{Model, Provider, Tool};
 use stocrates_core::Paths;
 use stocrates_core::model::Table;
 
@@ -37,6 +38,15 @@ pub struct About<'a> {
     pub name: Option<&'a str>,
     pub table: Option<&'a Table>,
     pub ai: &'a Ai,
+    /// What the investor lets the AI know, and says about themselves.
+    pub allowed: Allowed,
+    pub goals: &'a str,
+}
+
+impl About<'_> {
+    pub fn knows(&self) -> Knows {
+        Knows::new(self.allowed, self.goals)
+    }
 }
 
 /// The app's own tools, as a program that runs beside the agent's. It speaks of
@@ -54,6 +64,32 @@ impl std::fmt::Display for Answerer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.0.title())
     }
+}
+
+/// Something to choose by a name, or `None` for what the plan has.
+#[derive(Clone, PartialEq)]
+struct Named {
+    id: Option<String>,
+    name: String,
+}
+
+impl std::fmt::Display for Named {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name)
+    }
+}
+
+/// An effort as it is shown. The programs have short words for them.
+fn effort_name(effort: &str) -> String {
+    let name = match effort {
+        "xhigh" => "Extra high".to_string(),
+        other => {
+            let mut letters = other.chars();
+            let first = letters.next().map(|c| c.to_uppercase().to_string());
+            first.unwrap_or_default() + letters.as_str()
+        }
+    };
+    format!("{name} effort")
 }
 
 impl Ai {
@@ -92,9 +128,53 @@ impl Ai {
             text(provider.title()).size(12).color(skin.ink2).into()
         };
         row![skin::mark(provider, 14.0, true, skin), name]
+            .push(self.model_chooser(provider, skin))
+            .push(self.effort_chooser(provider, skin))
             .spacing(7)
             .align_y(Center)
             .into()
+    }
+
+    /// The models of the plan. The usual one goes by no name, so that a new one
+    /// takes its place when the plan gets it.
+    fn model_chooser<'a>(&'a self, provider: Provider, skin: Skin) -> Option<Element<'a, Window>> {
+        let now = self.model(provider)?;
+        let named = |model: &Model| Named {
+            id: (!model.usual).then(|| model.id.clone()),
+            name: model.name.clone(),
+        };
+        let models = self.models(provider).iter();
+        let choices: Vec<Named> = models
+            .filter(|model| !model.earlier || model.id == now.id)
+            .map(named)
+            .collect();
+        let popup = popup(
+            choices,
+            Some(named(now)),
+            move |chosen| say(Message::Model(provider, chosen.id)),
+            skin,
+        );
+        Some(popup.text_size(12).padding([3, 8]).into())
+    }
+
+    /// How hard the model is to think, when it can be told.
+    fn effort_chooser<'a>(&'a self, provider: Provider, skin: Skin) -> Option<Element<'a, Window>> {
+        let efforts = &self.model(provider)?.efforts;
+        if efforts.is_empty() {
+            return None;
+        }
+        let named = |effort: Option<&String>| Named {
+            id: effort.cloned(),
+            name: effort.map_or("Usual effort".to_string(), |e| effort_name(e)),
+        };
+        let choices = std::iter::once(None).chain(efforts.iter().map(Some));
+        let popup = popup(
+            choices.map(named).collect(),
+            Some(named(self.picked(provider).effort.as_ref())),
+            move |chosen| say(Message::Effort(provider, chosen.id)),
+            skin,
+        );
+        Some(popup.text_size(12).padding([3, 8]).into())
     }
 }
 
@@ -192,6 +272,9 @@ fn in_words(step: &Step, skills: &[Skill]) -> (Icon, String, Option<String>) {
         Step::Asked { name, about } => {
             let words = match name.as_str() {
                 "portfolio" => "Looked at the portfolio".to_string(),
+                "position" => format!("Looked at your lots of {about}"),
+                "accounts" => "Looked at your accounts".to_string(),
+                "odds" => format!("Counted how far {about} went before"),
                 "history" if about.starts_with(ask::WHOLE) => {
                     format!("Looked back at the whole {about}")
                 }
@@ -264,6 +347,16 @@ pub fn newest<'a>(steps: &'a [Step], skills: &'a [Skill], skin: Skin) -> Element
     looked_up(&steps[steps.len().saturating_sub(NEWEST)..], skills, skin)
 }
 
+/// What is said of amounts beside what is sent.
+fn of_amounts(allowed: Allowed) -> &'static str {
+    if allowed.amounts {
+        "Your share counts, costs, lots and cash go along when it asks for them, because you let it \
+         know them. An account goes by its kind and never by its number."
+    } else {
+        "No quantity and no dollar amount is in any of it."
+    }
+}
+
 /// The sheet that shows what is sent, word for word. `parts` are the texts with
 /// their titles, beside the portfolio as the program is told of it.
 pub fn what_is_sent<'a>(
@@ -290,7 +383,7 @@ pub fn what_is_sent<'a>(
     };
     let figures = about.table.map_or(
         "The app has not worked out any figures yet.".to_string(),
-        ask::told,
+        |table| ask::told(table, about.allowed.amounts),
     );
     let all = [("When it asks for your portfolio", figures)]
         .into_iter()
@@ -298,7 +391,9 @@ pub fn what_is_sent<'a>(
     skin::sheet(
         column![
             text("What is sent").size(15).font(STRONG).color(skin.ink),
-            text(words).size(12).color(skin.ink2),
+            text(format!("{words} {}", of_amounts(about.allowed)))
+                .size(12)
+                .color(skin.ink2),
             scroll(
                 container(column(all.map(part)).spacing(16)).padding(Padding {
                     right: 12.0,

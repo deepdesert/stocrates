@@ -4,13 +4,15 @@
 //! has to be about something the investor holds or follows. The figures beside
 //! it are the app's own. A number in its words has to be one that the app gave
 //! the program in the same run, unless the insight names the page it leans on.
-//! And it may not tell the investor what to do. One that fails is withheld, and
-//! the page says how many were, and why.
+//! And it may not tell the investor what to do, except in a build of one's own
+//! that recommends: there each comes with a suggestion, apart from what is so.
+//! One that fails is withheld, and the page says how many were, and why.
 
 use super::chat::{self, Ask, Said, Setup, Step, Tools};
-use super::{PERSON, Provider, Tool};
+use super::{PERSON, Picked, Provider, Tool};
 use crate::ask::skills::{INSIGHTS, Skills};
 use crate::ask::{briefing, told};
+use crate::knows::Knows;
 use futures_util::{Stream, StreamExt, stream};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -32,6 +34,7 @@ pub const MOST: usize = 8;
 /// The longest title and text, in characters.
 const TITLE: usize = 110;
 const TEXT: usize = 800;
+const SUGGESTION: usize = 600;
 /// The most pages that one insight names.
 const PAGES: usize = 5;
 /// The word that stands for the whole portfolio in place of a symbol.
@@ -128,6 +131,9 @@ pub struct Insight {
     /// The pages it leans on. What it says of them is not checked.
     #[serde(default)]
     pub sources: Vec<Source>,
+    /// What the program would do about it, in a build that recommends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
 }
 
 impl Insight {
@@ -186,9 +192,15 @@ pub struct Insights {
     pub withheld: Vec<Why>,
 }
 
+/// What an insight with a suggestion is asked for, in a build that has it.
+#[cfg(feature = "recommends")]
+const SUGGEST: &str = include_str!("../own/insights.md");
+#[cfg(not(feature = "recommends"))]
+const SUGGEST: &str = "";
+
 /// The form of an answer. It uses only what both programs can hold to.
-pub fn form() -> Value {
-    json!({
+pub fn form(recommends: bool) -> Value {
+    let mut form = json!({
         "type": "object",
         "additionalProperties": false,
         "required": ["insights"],
@@ -213,12 +225,25 @@ pub fn form() -> Value {
                 }},
             },
         }}},
-    })
+    });
+    if recommends {
+        let one = &mut form["properties"]["insights"]["items"];
+        one["properties"]["suggestion"] = json!({"type": "string"});
+        if let Some(required) = one["required"].as_array_mut() {
+            required.push(json!("suggestion"));
+        }
+    }
+    form
 }
 
 /// What the program is asked: the guide of the skill, and how to fill the form.
-pub fn request(skills: &Skills) -> String {
+pub fn request(skills: &Skills, recommends: bool) -> String {
     let guide = skills.get(INSIGHTS).map_or("", |s| s.guide.as_str());
+    let last = if recommends {
+        format!("- It has a suggestion.\n\n{SUGGEST}")
+    } else {
+        "- It does not say what to do.".to_string()
+    };
     format!(
         "Look through the portfolio and bring the insights that this guide describes.\n\n{guide}\n\n\
          # The form\n\nGive them as a list, the most important first, {MOST} at most.\n\n\
@@ -238,7 +263,7 @@ pub fn request(skills: &Skills) -> String {
          \u{201C}most of it\u{201D}.\n\
          - It is about something the portfolio holds. A `find` can also be about a symbol of the \
          watchlist.\n\
-         - It does not say what to do."
+         {last}"
     )
 }
 
@@ -399,6 +424,8 @@ pub struct Against<'a> {
     pub watched: &'a [String],
     /// Everything that the app's tools told the program in this run.
     pub told: &'a str,
+    /// Whether each is to come with a suggestion.
+    pub recommends: bool,
 }
 
 /// The row an insight is about. A broker and Yahoo write some symbols in two
@@ -423,6 +450,8 @@ struct Given {
     figures: Vec<Figure>,
     #[serde(default)]
     sources: Vec<Source>,
+    #[serde(default)]
+    suggestion: String,
 }
 
 impl Given {
@@ -434,6 +463,12 @@ impl Given {
         if title.is_empty() || text.is_empty() || long {
             return Err(Why::Form);
         }
+        let suggestion = self.suggestion.split_whitespace();
+        let suggestion = suggestion.collect::<Vec<_>>().join(" ");
+        if against.recommends && (suggestion.is_empty() || suggestion.chars().count() > SUGGESTION)
+        {
+            return Err(Why::Form);
+        }
         let about = self.symbol.trim();
         let mut insight = Insight {
             symbol: WHOLE.to_string(),
@@ -443,6 +478,7 @@ impl Given {
             text,
             figures: Vec::new(),
             sources: Vec::new(),
+            suggestion: against.recommends.then_some(suggestion),
         };
         let followed = || {
             against
@@ -475,7 +511,7 @@ impl Given {
             }
         }
         let words = format!("{}. {}", insight.title, insight.text);
-        if directs(&words) {
+        if !against.recommends && directs(&words) {
             return Err(Why::Directs);
         }
         let known = |n: &Number| n.plain || is_among(n, ours);
@@ -502,7 +538,7 @@ pub fn check(answer: &str, against: &Against<'_>) -> Result<(Vec<Insight>, Vec<W
         .and_then(|text| serde_json::from_str(text).ok())
         .ok_or("The answer did not come in the form that was asked for.")?;
     let mut ours = numbers(against.told);
-    ours.extend(numbers(&told(against.table)));
+    ours.extend(numbers(&told(against.table, false)));
     let (mut good, mut withheld): (Vec<Insight>, Vec<Why>) = (Vec::new(), Vec::new());
     for value in answer.insights {
         let given = serde_json::from_value::<Given>(value).map_err(|_| Why::Form);
@@ -552,6 +588,7 @@ struct Search {
     table: Table,
     watched: Vec<String>,
     told: String,
+    recommends: bool,
     over: bool,
 }
 
@@ -561,6 +598,7 @@ impl Search {
             table: &self.table,
             watched: &self.watched,
             told: &self.told,
+            recommends: self.recommends,
         };
         match check(answer, &against) {
             Ok((list, withheld)) => Came::Done(Box::new(Insights {
@@ -602,21 +640,26 @@ impl Search {
 /// stream is dropped.
 pub fn seek(
     tool: Tool,
+    picked: Picked,
     tools: Tools,
     skills: &Skills,
+    knows: &Knows,
     table: Table,
     watched: Vec<String>,
 ) -> impl Stream<Item = Came> + Send + use<> {
     let by = tool.provider();
+    let recommends = knows.allowed.recommends();
     let setup = Setup {
-        briefing: briefing::for_insights(skills, OffsetDateTime::now_utc()),
+        briefing: briefing::for_insights(skills, knows, OffsetDateTime::now_utc()),
         person: PERSON.to_string(),
         tools: Some(tools),
-        form: Some(form()),
+        model: picked.model,
+        effort: picked.effort,
+        form: Some(form(recommends)),
         ..Setup::default()
     };
     let (ask, asks) = unbounded_channel();
-    let _ = ask.send(Ask::Question(request(skills)));
+    let _ = ask.send(Ask::Question(request(skills, recommends)));
     let search = Search {
         said: Box::pin(chat::open(tool, setup, asks)),
         _ask: ask,
@@ -624,6 +667,7 @@ pub fn seek(
         table,
         watched,
         told: String::new(),
+        recommends,
         over: false,
     };
     stream::unfold(search, |mut search| async move {
@@ -676,6 +720,7 @@ mod tests {
             table,
             watched,
             told,
+            recommends: false,
         }
     }
 
@@ -890,12 +935,36 @@ mod tests {
         assert_eq!(Insights::load(&paths, "mine"), Some(kept));
         assert_eq!(Insights::load(&paths, "theirs"), None);
         // The form names each figure as the file does.
-        let form = form().to_string();
+        let form = form(false).to_string();
+        assert!(!form.contains("suggestion"));
         assert!(
             form.contains(r#""change_20d""#) && form.contains(r#""down_days""#),
             "{form}"
         );
-        assert!(request(&Skills::load(&paths)).contains("# Insights"));
+        assert!(request(&Skills::load(&paths), false).contains("# Insights"));
+    }
+
+    #[tokio::test]
+    async fn a_build_that_recommends_wants_a_suggestion_with_each() {
+        let form = form(true).to_string();
+        assert_eq!(form.matches("suggestion").count(), 2, "{form}");
+        let (_kept, table) = table().await;
+        let against = Against {
+            recommends: true,
+            ..against(&table, &[], "")
+        };
+        let one = |suggestion: &str| {
+            let one = json!({"symbol": "SAMPLEA", "kind": "slipping", "title": "One",
+                "text": "It fell for days.", "suggestion": suggestion});
+            json!({"insights": [one]}).to_string()
+        };
+        let (good, withheld) = check(&one("Sell half at 9.50."), &against).unwrap();
+        assert_eq!(good[0].suggestion.as_deref(), Some("Sell half at 9.50."));
+        assert!(withheld.is_empty());
+        assert_eq!(check(&one(" "), &against).unwrap().1, [Why::Form]);
+        // Without that, what comes in the field is dropped.
+        let (good, _) = check(&one("Sell half."), &super::tests::against(&table, &[], "")).unwrap();
+        assert_eq!(good[0].suggestion, None);
     }
 
     /// A made-up program that asks for the portfolio, is told a figure and
@@ -934,6 +1003,8 @@ while read -r line; do
   esac
 done"##;
         let (_kept, table) = table().await;
+        let mut knows = Knows::default();
+        knows.allowed.set_recommends(false);
         let tools = |paths: &Paths| crate::tools("/nowhere/stocrates".into(), paths, None);
         for (provider, script) in [(Provider::Claude, claude), (Provider::Codex, codex)] {
             let root = tempfile::tempdir().unwrap();
@@ -941,7 +1012,15 @@ done"##;
             let file = made_up(root.path(), provider, script);
             let tool = Tool::new(provider, file, &crate::app(&paths), Some("one"));
             let skills = Skills::load(&paths);
-            let search = seek(tool, tools(&paths), &skills, table.clone(), Vec::new());
+            let search = seek(
+                tool,
+                Picked::default(),
+                tools(&paths),
+                &skills,
+                &knows,
+                table.clone(),
+                Vec::new(),
+            );
             let came: Vec<Came> = search.collect().await;
             let asked = Step::Asked {
                 name: "history".to_string(),
@@ -975,8 +1054,10 @@ done"##;
         );
         let search = seek(
             tool,
+            Picked::default(),
             tools(&paths),
             &Skills::load(&paths),
+            &knows,
             table,
             Vec::new(),
         );

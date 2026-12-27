@@ -8,6 +8,7 @@ use serde::de::DeserializeOwned;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use stocrates_ai::accounts::Accounts;
+use stocrates_ai::knows::Allowed;
 use stocrates_ai::{Provider, Tool};
 use stocrates_core::dates;
 use stocrates_core::engine::Engine;
@@ -427,6 +428,7 @@ fn unreadable(paths: &Paths) -> Vec<String> {
         (paths.stand_ins_file(), reads::<StandIns>),
         (paths.watchlist_file(), reads::<Watchlist>),
         (paths.ai_accounts_file(), reads::<Accounts>),
+        (paths.ai_knows_file(), reads::<Allowed>),
         (paths.night_file(), reads::<Night>),
         (paths.window_file(), reads::<serde_json::Value>),
         (paths.sources_file(), reads::<Sources>),

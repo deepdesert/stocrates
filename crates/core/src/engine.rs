@@ -5,6 +5,7 @@ use crate::dates;
 use crate::failure::{Failure, Notice};
 use crate::figures;
 use crate::import::{self, InputFile};
+use crate::lots;
 use crate::model::{Broker, ImportReport, Snapshot, Table, has_ticker};
 use crate::paths::Paths;
 use crate::portfolios::{self, LAST_LOOK_VERSION, PortfolioTable, Portfolios, SavedLook};
@@ -213,6 +214,13 @@ impl<P: PriceSource> Engine<P> {
             }
         }
         symbols
+    }
+
+    /// What a portfolio holds account by account, with what was paid for it as
+    /// far as the brokers' files say.
+    pub fn held(&self, portfolio: &str) -> Result<Vec<lots::Held>, Failure> {
+        let snapshots = self.holdings()?;
+        Ok(lots::held(&snapshots, &self.portfolios(), portfolio))
     }
 
     /// Each portfolio's table as saved at the last look that succeeded. They

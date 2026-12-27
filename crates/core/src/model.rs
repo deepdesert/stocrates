@@ -80,12 +80,51 @@ pub struct SourceFile {
     pub as_of: Date,
 }
 
+/// What kind of account it is, which decides how a gain in it is taxed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountType {
+    Taxable,
+    TraditionalIra,
+    RothIra,
+    SepIra,
+    /// A retirement plan of an employer, such as a 401(k).
+    Workplace,
+    Hsa,
+}
+
+impl AccountType {
+    pub const ALL: [AccountType; 6] = [
+        AccountType::Taxable,
+        AccountType::TraditionalIra,
+        AccountType::RothIra,
+        AccountType::SepIra,
+        AccountType::Workplace,
+        AccountType::Hsa,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            AccountType::Taxable => "Taxable",
+            AccountType::TraditionalIra => "Traditional IRA",
+            AccountType::RothIra => "Roth IRA",
+            AccountType::SepIra => "SEP IRA",
+            AccountType::Workplace => "401(k)",
+            AccountType::Hsa => "HSA",
+        }
+    }
+}
+
 /// One account of one broker. Its key is the broker's name plus the last digits
 /// of the account number. The full number is never stored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
     pub key: String,
     pub source: SourceFile,
+    /// The kind of account, as far as the file gives it away. The investor can
+    /// say otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guess: Option<AccountType>,
 }
 
 /// One row of a holdings file that was kept.
@@ -99,6 +138,37 @@ pub struct Position {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quantity: Option<Decimal>,
     pub value: Decimal,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<Decimal>,
+    /// What all of it cost, when the file says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<Decimal>,
+}
+
+/// How shares came or went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TradeKind {
+    // On one day shares are bought before they are moved or sold, and they
+    // leave one account before they reach another.
+    Bought,
+    /// Bought with a payout.
+    Reinvested,
+    MovedOut,
+    MovedIn,
+    Sold,
+}
+
+/// A line of the trades that a file lists beside the holdings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Trade {
+    pub account: String,
+    #[serde(with = "date_text")]
+    pub date: Date,
+    pub kind: TradeKind,
+    pub instrument: String,
+    /// Always above zero. The kind says which way they went.
+    pub quantity: Decimal,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<Decimal>,
 }
@@ -130,6 +200,13 @@ pub struct Snapshot {
     pub positions: Vec<Position>,
     pub instruments: Vec<Instrument>,
     pub left_out: Vec<LeftOut>,
+    /// The trades that the file lists. It reaches back for a year or two.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trades: Vec<Trade>,
+    /// Whether the file was read for costs and trades. An import before 27
+    /// December 2026 left them out.
+    #[serde(default)]
+    pub with_costs: bool,
 }
 
 /// What an import read. With `saved` unset nothing was written.

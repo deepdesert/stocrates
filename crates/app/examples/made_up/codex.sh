@@ -24,6 +24,7 @@ app-server)
         id=$(printf '%s' "$line" | sed -E 's/.*"id":([0-9]+).*/\1/')
         case "$line" in
         *'"initialize"'*) echo "{\"id\":$id,\"result\":{}}" ;;
+        *model/list*) echo "{\"id\":$id,\"result\":{\"data\":[{\"model\":\"gpt-6.3-astra\",\"displayName\":\"GPT-6.3-Astra\",\"isDefault\":true,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"},{\"reasoningEffort\":\"high\"}]},{\"model\":\"gpt-6-luna\",\"displayName\":\"GPT-6-Luna\"}],\"nextCursor\":null}}" ;;
         *account/read*) echo "{\"id\":$id,\"result\":{\"account\":{\"type\":\"chatgpt\",\"email\":\"$email\",\"planType\":\"$plan\"}}}" ;;
         *rateLimits/read*) echo "{\"id\":$id,\"result\":{\"rateLimits\":{\"limitId\":\"codex\",\"primary\":{\"usedPercent\":$used,\"windowDurationMins\":10080,\"resetsAt\":$week},\"secondary\":null}}}" ;;
         *login/start*) echo "{\"id\":$id,\"result\":{\"type\":\"chatgpt\",\"loginId\":\"1\",\"authUrl\":\"https://auth.openai.com/oauth/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback\"}}" ;;

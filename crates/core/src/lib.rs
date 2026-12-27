@@ -7,6 +7,7 @@ pub mod engine;
 pub mod failure;
 pub mod figures;
 pub mod import;
+pub mod lots;
 pub mod market;
 pub mod model;
 pub mod paths;

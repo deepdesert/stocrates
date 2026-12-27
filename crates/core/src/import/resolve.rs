@@ -3,7 +3,7 @@
 
 use super::{FileRows, InputFile, Row};
 use crate::model::{
-    Account, CASH, FORMAT_VERSION, Instrument, LeftOut, Position, Snapshot, SourceFile,
+    Account, CASH, FORMAT_VERSION, Instrument, LeftOut, Position, Snapshot, SourceFile, Trade,
 };
 use rust_decimal::Decimal;
 use rust_decimal::dec;
@@ -112,8 +112,30 @@ pub fn snapshot(rows: &FileRows, file: &InputFile) -> Snapshot {
             quantity: if row.is_cash { None } else { row.quantity },
             value: row.value.unwrap_or(Decimal::ZERO),
             price: if row.is_cash { None } else { row.price },
+            cost: if row.is_cash { None } else { row.cost },
         });
     }
+    let key_of = |identity: &str| {
+        let key = keys.iter().find(|(known, _)| known == identity);
+        key.map(|(_, key)| key.clone())
+    };
+    // An account that holds nothing any more has no key, and its trades matter
+    // only for what is held.
+    let mut trades: Vec<Trade> = rows
+        .trades
+        .iter()
+        .filter_map(|trade| {
+            Some(Trade {
+                account: key_of(&trade.account_identity)?,
+                date: trade.date,
+                kind: trade.kind,
+                instrument: trade.symbol.clone(),
+                quantity: trade.quantity,
+                price: trade.price,
+            })
+        })
+        .collect();
+    trades.sort_by_key(|trade| (trade.date, trade.kind));
 
     Snapshot {
         format_version: FORMAT_VERSION,
@@ -124,14 +146,21 @@ pub fn snapshot(rows: &FileRows, file: &InputFile) -> Snapshot {
         broker: rows.broker,
         accounts: keys
             .into_iter()
-            .map(|(_, key)| Account {
+            .map(|(identity, key)| Account {
                 key,
                 source: source.clone(),
+                guess: rows
+                    .types
+                    .iter()
+                    .find(|(of, _)| *of == identity)
+                    .map(|(_, guess)| *guess),
             })
             .collect(),
         positions,
         instruments,
         left_out,
+        trades,
+        with_costs: true,
     }
 }
 
@@ -157,6 +186,7 @@ mod tests {
             quantity: Some(quantity),
             value: Some(value),
             price: Some(price),
+            cost: None,
             is_cash: false,
         }
     }
@@ -171,6 +201,8 @@ mod tests {
             layout: "vanguard-ofxdownload-csv",
             as_of: None,
             rows,
+            trades: Vec::new(),
+            types: Vec::new(),
         }
     }
 

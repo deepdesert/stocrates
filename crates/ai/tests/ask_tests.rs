@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use stocrates_ai::ask::{COMMANDS, Desk};
+use stocrates_ai::knows::Allowed;
 use stocrates_core::market::sample::SampleMarket;
 use stocrates_core::market::watchlist::Watchlist;
 use stocrates_core::model::Broker;
@@ -84,12 +85,65 @@ async fn the_portfolio_is_told_in_percent_and_no_amount_gets_out() {
     assert!(secrets.len() > 10);
     let whole = given(json!({"symbol": "portfolio", "range": "1m"}));
     let history = desk.answer("history", &whole).await.unwrap();
-    for said in [&said, &history] {
+    let accounts = desk.answer("accounts", &Map::new()).await.unwrap();
+    let mut all = vec![said.clone(), history, accounts];
+    for symbol in ["SAMPLEA", "SAMPLEB", "SAMPLED"] {
+        let one = given(json!({"symbol": symbol}));
+        all.push(desk.answer("position", &one).await.unwrap());
+    }
+    for said in &all {
         assert!(!said.contains('$'), "{said}");
         for secret in &secrets {
             assert!(!said.contains(secret.as_str()), "{secret} in: {said}");
         }
     }
+}
+
+#[tokio::test]
+async fn with_leave_a_position_is_told_with_its_costs_and_its_lots() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine_with(&root, &BOTH).await;
+    let desk = desk(&engine, None);
+    let one = given(json!({"symbol": "samplea"}));
+    let closed = desk.answer("position", &one).await.unwrap();
+    assert!(
+        closed.contains("in 4 accounts") && !closed.contains('$'),
+        "{closed}"
+    );
+    let mut allowed = Allowed::load(engine.paths());
+    allowed.amounts = true;
+    allowed.save(engine.paths()).unwrap();
+    let said = desk.answer("position", &one).await.unwrap();
+    // Schwab's file gives a cost of 9,004.50 for 1,000.5 shares. In another of
+    // its accounts the cost is not complete.
+    assert!(said.contains("| 1000.5 | $9.00 | $9,004.50 | +"), "{said}");
+    assert!(said.contains("| 100 | not known | not known"), "{said}");
+    // Vanguard's lists purchases, which explain a part of what is held.
+    assert!(said.contains("| 2 Jan 2026 | 1 | $25.50 | "), "{said}");
+    assert!(
+        said.contains("| 30 Dec 2025, payout | 0.5 | $25.50 | "),
+        "{said}"
+    );
+    assert!(
+        said.contains("| before the file begins | 99 | not known"),
+        "{said}"
+    );
+    // Both are within 30 days of the third of January.
+    assert!(said.contains("Bought in the last 30 days"), "{said}");
+    // An account goes by no digit of its number.
+    assert!(
+        !said.contains("schwab-") && !said.contains("2222"),
+        "{said}"
+    );
+    let none = given(json!({"symbol": "NOPE"}));
+    let why = desk.answer("position", &none).await.unwrap_err();
+    assert!(why.contains("does not hold NOPE"), "{why}");
+    let accounts = desk.answer("accounts", &Map::new()).await.unwrap();
+    assert!(
+        accounts.contains("1 Schwab, kind not known | "),
+        "{accounts}"
+    );
+    assert!(accounts.contains("| $500.00\n"), "{accounts}");
 }
 
 #[tokio::test]

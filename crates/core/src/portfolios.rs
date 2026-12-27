@@ -2,7 +2,7 @@
 //! though it were the only one, so an investor who looks after more than one
 //! person's accounts keeps one portfolio for each of them.
 
-use crate::model::{Snapshot, Table};
+use crate::model::{Account, AccountType, Snapshot, Table};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,6 +22,10 @@ pub struct Portfolio {
     /// A key that a change of name leaves alone.
     pub id: String,
     pub name: String,
+    /// What it is for and what to bear in mind, in the investor's own words. The
+    /// AI features are told.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub goals: String,
 }
 
 /// The portfolios in the order the investor keeps them, and the portfolio of
@@ -35,6 +39,9 @@ pub struct Portfolios {
     /// portfolio.
     #[serde(default)]
     pub accounts: BTreeMap<String, String>,
+    /// The kind of each account that the investor named one for.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub types: BTreeMap<String, AccountType>,
     /// The portfolio the window showed last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown: Option<String>,
@@ -47,8 +54,10 @@ impl Default for Portfolios {
             portfolios: vec![Portfolio {
                 id: FIRST_ID.to_string(),
                 name: FIRST_NAME.to_string(),
+                goals: String::new(),
             }],
             accounts: BTreeMap::new(),
+            types: BTreeMap::new(),
             shown: None,
         }
     }
@@ -96,6 +105,18 @@ impl Portfolios {
             .unwrap_or_else(|| self.first())
     }
 
+    /// The kind of an account: what the investor said or, before that, what
+    /// its file gives away.
+    pub fn type_of(&self, account: &Account) -> Option<AccountType> {
+        self.types.get(&account.key).copied().or(account.guess)
+    }
+
+    /// Changes what is said about a portfolio, as typed.
+    pub fn set_goals(&mut self, id: &str, goals: &str) -> bool {
+        let portfolio = self.portfolios.iter_mut().find(|p| p.id == id);
+        portfolio.map(|p| p.goals = goals.to_string()).is_some()
+    }
+
     /// The portfolio the window shows: the one it showed last, or the first.
     pub fn shown(&self) -> &Portfolio {
         self.shown
@@ -123,6 +144,7 @@ impl Portfolios {
         self.portfolios.push(Portfolio {
             id: id.clone(),
             name,
+            goals: String::new(),
         });
         id
     }
@@ -233,6 +255,12 @@ pub fn holdings_of(snapshots: &[Snapshot], portfolios: &Portfolios, id: &str) ->
                 .filter(|l| held(&l.account))
                 .cloned()
                 .collect();
+            let trades = snapshot
+                .trades
+                .iter()
+                .filter(|t| held(&t.account))
+                .cloned()
+                .collect();
             Some(Snapshot {
                 format_version: snapshot.format_version,
                 id: snapshot.id.clone(),
@@ -242,6 +270,8 @@ pub fn holdings_of(snapshots: &[Snapshot], portfolios: &Portfolios, id: &str) ->
                 positions,
                 instruments,
                 left_out,
+                trades,
+                with_costs: snapshot.with_costs,
             })
         })
         .collect()

@@ -18,7 +18,7 @@ use std::time::Duration;
 use stocrates_ai::accounts::{self, Accounts};
 use stocrates_ai::sign_in::{self, Step};
 use stocrates_ai::usage::{Limit, Usage};
-use stocrates_ai::{self as core, Login, Look, Provider, Tool};
+use stocrates_ai::{self as core, Login, Look, Model, Picked, Provider, Tool};
 use stocrates_core::{Failure, Paths};
 use time::OffsetDateTime;
 
@@ -90,6 +90,12 @@ pub enum Message {
     Choose(Who),
     /// The program that answers in Insights and in Chat.
     With(Provider),
+    /// The models that a login can use, or nothing when they were not said.
+    Models(Who, Option<Vec<Model>>),
+    /// The model that answers, and how hard it is to think. Without a name it is
+    /// as the plan has it.
+    Model(Provider, Option<String>),
+    Effort(Provider, Option<String>),
     /// The "…" of an account.
     Menu(String),
     StartName(String),
@@ -173,6 +179,10 @@ pub struct Ai {
     quota: Quota,
     /// The program that was chosen to answer.
     with: Option<Provider>,
+    /// The models of each login in use that can answer. The list is empty while
+    /// it is asked for.
+    models: BTreeMap<Who, Vec<Model>>,
+    picked: BTreeMap<Provider, Picked>,
     /// A failure to write one of the app's files, for the window to show.
     pub failure: Option<Failure>,
 }
@@ -213,6 +223,8 @@ impl Ai {
             open: None,
             quota: prefs::quota(paths),
             with: prefs::answers(paths),
+            models: BTreeMap::new(),
+            picked: prefs::picked(paths),
             failure: None,
         }
     }
@@ -360,6 +372,59 @@ impl Ai {
         Task::perform(async move { tool.look().await }, move |look| {
             say(Message::Looked(who.clone(), look))
         })
+    }
+
+    /// Asks which models a login can use, once and only for one that can
+    /// answer. It costs nothing.
+    fn ask_models(&mut self, who: Who) -> Task<Window> {
+        let wanted = who.provider.can_answer()
+            && self.is_in_use(&who)
+            && self.standing(&who) == Standing::SignedIn
+            && !self.models.contains_key(&who);
+        let Some(tool) = wanted.then(|| self.tool_of(&who)).flatten() else {
+            return Task::none();
+        };
+        self.models.insert(who.clone(), Vec::new());
+        Task::perform(async move { tool.models().await }, move |models| {
+            say(Message::Models(who.clone(), models))
+        })
+    }
+
+    fn save_picked(&mut self) -> Task<Window> {
+        if let Err(failure) = prefs::save_picked(&self.paths, &self.picked) {
+            self.failure = Some(failure);
+        }
+        Task::none()
+    }
+
+    /// The models of a program's login in use, as far as they are known.
+    fn models(&self, provider: Provider) -> &[Model] {
+        self.models
+            .get(&self.in_use(provider))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// The model that would answer now.
+    fn model(&self, provider: Provider) -> Option<&Model> {
+        let models = self.models(provider);
+        let picked = self.picked.get(&provider).and_then(|p| p.model.as_ref());
+        let chosen = picked.and_then(|id| models.iter().find(|m| m.id == *id));
+        chosen.or_else(|| models.iter().find(|m| m.usual))
+    }
+
+    /// The model and the effort to ask a program for. What the plan does not
+    /// have any more is left to the plan.
+    pub fn picked(&self, provider: Provider) -> Picked {
+        let mut picked = self.picked.get(&provider).cloned().unwrap_or_default();
+        let models = self.models(provider);
+        if !models.is_empty() {
+            picked.model = picked.model.filter(|id| models.iter().any(|m| m.id == *id));
+            let model = self.model(provider);
+            picked.effort = picked
+                .effort
+                .filter(|effort| model.is_none_or(|m| m.efforts.contains(effort)));
+        }
+        picked
     }
 
     /// Asks about every login of a program whose quota is older than so many
@@ -541,8 +606,24 @@ impl Ai {
                 Task::none()
             }
             Message::Looked(who, look) => {
-                self.looked(who, look);
+                self.looked(who.clone(), look);
+                self.ask_models(who)
+            }
+            Message::Models(who, models) => {
+                match models {
+                    Some(models) => self.models.insert(who, models),
+                    // It is asked again with the next look at the login.
+                    None => self.models.remove(&who),
+                };
                 Task::none()
+            }
+            Message::Model(provider, model) => {
+                self.picked.entry(provider).or_default().model = model;
+                self.save_picked()
+            }
+            Message::Effort(provider, effort) => {
+                self.picked.entry(provider).or_default().effort = effort;
+                self.save_picked()
             }
             Message::Toggle(provider) => {
                 if self.open == Some(provider) {

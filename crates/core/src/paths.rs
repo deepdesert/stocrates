@@ -125,6 +125,11 @@ impl Paths {
         self.root.join("ai-accounts.json")
     }
 
+    /// What the investor lets an AI know and do.
+    pub fn ai_knows_file(&self) -> PathBuf {
+        self.root.join("ai-knows.json")
+    }
+
     /// What belongs to those accounts, a folder for each.
     pub fn ai_dir(&self) -> PathBuf {
         self.root.join("ai")

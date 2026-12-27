@@ -10,6 +10,10 @@ publish.workspace = true
 [features]
 # See `mentat`: Anthropic lets no other developer offer a login to Claude.
 claude-sign-in = ["mentat/claude-sign-in"]
+# Says what to buy and sell when asked, in a build for one's own use. Anthropic and
+# OpenAI want a qualified person between such advice and others who get it, so the
+# texts for it are not part of the project.
+recommends = []
 
 [dependencies]
 stocrates-core.workspace = true

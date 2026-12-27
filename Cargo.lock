@@ -4863,8 +4863,8 @@ dependencies = [
 
 [[package]]
 name = "mentat"
-version = "0.1.0"
-source = "git+https://github.com/deepdesert/crates?tag=mentat-v0.1.0#b5cc3a38fb69a63a433be49a9256c10d44429f34"
+version = "0.2.0"
+source = "git+https://github.com/deepdesert/crates?tag=mentat-v0.2.0#d386f961d697a48f255bf0b86aff24c7115f1bbf"
 dependencies = [
  "futures-util",
  "serde",

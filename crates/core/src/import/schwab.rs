@@ -8,7 +8,7 @@
 
 use super::{FileRows, HoldingsImporter, Row, parse_number};
 use crate::failure::Failure;
-use crate::model::Broker;
+use crate::model::{AccountType, Broker};
 use time::{Date, Month};
 
 pub struct SchwabPositions;
@@ -24,6 +24,7 @@ const NAME: &[&str] = &["Description"];
 const QUANTITY: &[&str] = &["Qty (Quantity)", "Quantity", "Qty"];
 const PRICE: &[&str] = &["Price"];
 const VALUE: &[&str] = &["Mkt Val (Market Value)", "Market Value", "Mkt Val"];
+const COST: &[&str] = &["Cost Basis"];
 
 struct Columns {
     symbol: usize,
@@ -31,6 +32,7 @@ struct Columns {
     quantity: Option<usize>,
     price: Option<usize>,
     value: usize,
+    cost: Option<usize>,
 }
 
 fn find(header: &[String], names: &[&str]) -> Option<usize> {
@@ -44,6 +46,7 @@ fn columns(header: &[String]) -> Option<Columns> {
         quantity: find(header, QUANTITY),
         price: find(header, PRICE),
         value: find(header, VALUE)?,
+        cost: find(header, COST),
     })
 }
 
@@ -81,6 +84,35 @@ fn account_digits(line: &str) -> Option<String> {
     (!digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())).then(|| digits.to_string())
 }
 
+/// The kind of account that a line such as `Roth_Contributory_IRA ...123` names.
+/// The investor can give an account a name of their own, which says nothing.
+fn type_of(line: &str) -> Option<AccountType> {
+    let line = line.to_lowercase().replace('_', " ");
+    let has = |words: &[&str]| words.iter().any(|word| line.contains(word));
+    if has(&["roth"]) {
+        Some(AccountType::RothIra)
+    } else if has(&["simplified employee", "sep ira", "sep-ira"]) {
+        Some(AccountType::SepIra)
+    } else if has(&["401"]) {
+        Some(AccountType::Workplace)
+    } else if has(&["health savings", "hsa"]) {
+        Some(AccountType::Hsa)
+    } else if has(&["ira", "rollover"]) {
+        Some(AccountType::TraditionalIra)
+    } else if has(&[
+        "joint",
+        "individual",
+        "brokerage",
+        "tenant",
+        "community",
+        "trust",
+    ]) {
+        Some(AccountType::Taxable)
+    } else {
+        None
+    }
+}
+
 fn cell(record: &[String], index: Option<usize>) -> &str {
     index
         .and_then(|i| record.get(i))
@@ -113,7 +145,7 @@ impl HoldingsImporter for SchwabPositions {
             .ok_or_else(|| Failure::import_unrecognised_file(file_name))?;
         let as_of = export_date(&first[0]);
 
-        let mut rows = Vec::new();
+        let (mut rows, mut types) = (Vec::new(), Vec::new());
         let mut account: Option<(String, String)> = None;
         let mut header: Option<Columns> = None;
         for record in lines {
@@ -123,6 +155,7 @@ impl HoldingsImporter for SchwabPositions {
             if filled == 1
                 && let Some(digits) = account_digits(label)
             {
+                types.extend(type_of(label).map(|kind| (label.to_string(), kind)));
                 account = Some((label.to_string(), digits));
                 header = None;
                 continue;
@@ -161,6 +194,11 @@ impl HoldingsImporter for SchwabPositions {
                 } else {
                     parse_number(cell(record, columns.price))
                 },
+                cost: if is_cash {
+                    None
+                } else {
+                    parse_number(cell(record, columns.cost))
+                },
                 is_cash,
             });
         }
@@ -172,6 +210,8 @@ impl HoldingsImporter for SchwabPositions {
             layout: LAYOUT,
             as_of,
             rows,
+            trades: Vec::new(),
+            types,
         })
     }
 }
@@ -192,6 +232,19 @@ mod tests {
             Some(date!(2026 - 12 - 25))
         );
         assert_eq!(export_date("no date here"), None);
+    }
+
+    #[test]
+    fn an_account_line_can_give_its_kind_away() {
+        for (line, kind) in [
+            ("Joint_Tenant ...123", Some(AccountType::Taxable)),
+            ("Simplified_Employee_Plan ...123", Some(AccountType::SepIra)),
+            ("Roth_Contributory_IRA ...123", Some(AccountType::RothIra)),
+            ("Rollover_IRA ...123", Some(AccountType::TraditionalIra)),
+            ("Sample_Account_One ...123", None),
+        ] {
+            assert_eq!(type_of(line), kind, "{line}");
+        }
     }
 
     #[test]

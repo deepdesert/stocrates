@@ -14,7 +14,7 @@
 
 use super::{FileRows, HoldingsImporter, Row};
 use crate::failure::Failure;
-use crate::model::{Broker, NO_TICKER};
+use crate::model::{AccountType, Broker, NO_TICKER};
 use rust_decimal::Decimal;
 use std::str::FromStr;
 use time::{Date, Month};
@@ -167,6 +167,7 @@ impl HoldingsImporter for EmpowerQuicken {
                 quantity: number(position, "UNITS"),
                 value: number(position, "MKTVAL"),
                 price: number(position, "UNITPRICE"),
+                cost: None,
                 is_cash: false,
             });
         }
@@ -179,6 +180,8 @@ impl HoldingsImporter for EmpowerQuicken {
             layout: LAYOUT,
             as_of: priced_on.or_else(|| first(&all, "DTASOF").and_then(date)),
             rows,
+            trades: Vec::new(),
+            types: vec![(account.to_string(), AccountType::Workplace)],
         })
     }
 }

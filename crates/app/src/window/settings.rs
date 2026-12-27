@@ -6,6 +6,7 @@ use super::ai::{self, Ai};
 use super::doctor::Doctor;
 use super::figures::{display_name, label_of};
 use super::format::{count, money};
+use super::knows;
 use super::prefs::Appearance;
 use super::skills;
 use super::skin::{
@@ -17,7 +18,7 @@ use super::{Held, Message, Unlisted};
 use iced::widget::{Space, center, column, container, row, text};
 use iced::{Background, Center, Element, Fill, Padding, Theme};
 use std::collections::BTreeMap;
-use stocrates_core::model::Broker;
+use stocrates_core::model::{AccountType, Broker};
 use stocrates_core::{Notice, Portfolio, PortfolioTable, Portfolios, StandIns};
 
 /// The sections of Settings, in the order the sidebar lists them.
@@ -29,6 +30,8 @@ pub enum Section {
     StandIns,
     /// The accounts that the AI features run on.
     Ai,
+    /// What the AI is told of the investor.
+    Knows,
     /// The guides that the AI is given.
     Skills,
     /// Where prices come from.
@@ -44,6 +47,7 @@ impl Section {
             Section::Accounts => "Accounts",
             Section::StandIns => "Stand-ins",
             Section::Ai => "AI Accounts",
+            Section::Knows => "What the AI Knows",
             Section::Skills => "Skills",
             Section::Sources => "Data Sources",
             Section::Appearance => "Appearance",
@@ -62,6 +66,16 @@ pub struct Choice {
 impl std::fmt::Display for Choice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&shown_name(&self.name))
+    }
+}
+
+/// The kind of an account as a pop-up button offers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct KindOf(AccountType);
+
+impl std::fmt::Display for KindOf {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0.title())
     }
 }
 
@@ -107,6 +121,8 @@ pub struct Shown<'a> {
     pub ai: &'a Ai,
     pub skills: &'a skills::Page,
     pub sources: &'a sources::Page,
+    pub knows: &'a knows::Page,
+    pub older: bool,
     pub doctor: &'a Doctor,
 }
 
@@ -167,6 +183,7 @@ fn sidebar<'a>(shown: &Shown<'a>, skin: Skin) -> Element<'a, Message> {
         Space::new().height(12),
         skin::side_heading("AI", skin),
         item(Icon::Spark, Section::Ai, None),
+        item(Icon::Knows, Section::Knows, None),
         item(Icon::Skills, Section::Skills, None),
         Space::new().height(12),
         skin::side_heading("App", skin),
@@ -250,7 +267,8 @@ fn section<'a>(shown: Shown<'a>, skin: Skin) -> Element<'a, Message> {
         Section::Accounts => (
             format!(
                 "Each account belongs to one portfolio. A new account joins the portfolio of its \
-                 broker's other accounts, or {} when they are in several or there are none.",
+                 broker's other accounts, or {} when they are in several or there are none. The \
+                 kind of account decides how a gain in it is taxed, so the AI is told of it.",
                 shown_name(&shown.portfolios.first().name)
             ),
             accounts(&shown, skin),
@@ -263,6 +281,10 @@ fn section<'a>(shown: Shown<'a>, skin: Skin) -> Element<'a, Message> {
             stand_ins(&shown, skin),
         ),
         Section::Ai => (ai::page::ABOUT.to_string(), shown.ai.page(skin)),
+        Section::Knows => (
+            knows::ABOUT.to_string(),
+            shown.knows.view(shown.portfolios, shown.older, skin),
+        ),
         Section::Skills => (skills::ABOUT.to_string(), shown.skills.view(skin)),
         Section::Sources => (sources::ABOUT.to_string(), shown.sources.view(skin)),
         Section::Appearance => (
@@ -483,9 +505,20 @@ fn accounts<'a>(shown: &Shown<'a>, skin: Skin) -> Element<'a, Message> {
             if shown.fresh.contains(&account.key) {
                 name = name.push(badge("New", skin.accent));
             }
+            let of = account.key.clone();
+            let chosen = shown.portfolios.types.get(&account.key).copied();
+            let kind = popup(
+                AccountType::ALL.map(KindOf).to_vec(),
+                chosen.or(account.guess).map(KindOf),
+                move |kind: KindOf| Message::SetType(of.clone(), kind.0),
+                skin,
+            )
+            .placeholder("Kind of account")
+            .width(150);
             lines.push(
                 row![
                     column![name, small(about, skin)].spacing(2).width(Fill),
+                    kind,
                     popup(
                         choices(shown.portfolios),
                         Some(choice_of(shown.portfolios.of_account(&account.key))),

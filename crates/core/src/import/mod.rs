@@ -8,7 +8,7 @@ pub mod schwab;
 pub mod vanguard;
 
 use crate::failure::Failure;
-use crate::model::{Broker, Snapshot};
+use crate::model::{AccountType, Broker, Snapshot, TradeKind};
 use crate::paths::Paths;
 use rust_decimal::Decimal;
 use sha2::{Digest, Sha256};
@@ -29,8 +29,22 @@ pub struct Row {
     pub quantity: Option<Decimal>,
     pub value: Option<Decimal>,
     pub price: Option<Decimal>,
+    /// What all of it cost.
+    pub cost: Option<Decimal>,
     /// The broker's own cash row.
     pub is_cash: bool,
+}
+
+/// One trade as a reader returns it. Its account goes by the same identity as
+/// in the rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TradeRow {
+    pub account_identity: String,
+    pub date: Date,
+    pub kind: TradeKind,
+    pub symbol: String,
+    pub quantity: Decimal,
+    pub price: Option<Decimal>,
 }
 
 /// What a reader found in one file.
@@ -41,6 +55,9 @@ pub struct FileRows {
     /// The date inside the file, when it has one.
     pub as_of: Option<Date>,
     pub rows: Vec<Row>,
+    pub trades: Vec<TradeRow>,
+    /// The kind of each account that the file gives away, by its identity.
+    pub types: Vec<(String, AccountType)>,
 }
 
 /// A reader for one file layout.

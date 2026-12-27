@@ -12,7 +12,7 @@ use super::super::skin::{
 use super::{Message, Page, Search, held_back, in_words, made, of_kind, say};
 use iced::widget::tooltip::Position;
 use iced::widget::{Space, button, column, container, row, text};
-use iced::{Background, Center, Element, Fill, Padding, Theme, Top, border};
+use iced::{Background, Center, Color, Element, Fill, Padding, Theme, Top, border};
 use stocrates_ai::ask::briefing;
 use stocrates_ai::insights::{self, Figure, Insight, Insights, Kind, Source};
 use stocrates_core::market::symbol_of_holding;
@@ -30,9 +30,13 @@ const CHECKED: &str = "The figures beside an insight are the app's own. What a l
      and the app has not checked it. Insights can be wrong and are no advice. No order is placed, \
      and no brokerage is connected.";
 
+const CHECKED_TOO: &str = "The figures beside an insight are the app's own. What a linked page says is as the AI read it, \
+     and the app has not checked it. A suggestion is an AI's and not an adviser's, so check it. You \
+     decide, and no order is placed.";
+
 const SENT: &str = "These go to the maker of the program that looks. It can also ask for prices and \
      histories, for your watchlist and for how today's mix would have done, and it searches the web. \
-     Your holdings and your watchlist go by name. No quantity and no dollar amount is in any of it.";
+     Your holdings and your watchlist go by name.";
 
 /// A name that is cut when it is long.
 fn short(name: &str) -> String {
@@ -194,8 +198,13 @@ impl Page {
         if let Some(words) = held_back(kept) {
             foot = foot.push(small(words, skin));
         }
+        let checked = if kept.list.iter().any(|one| one.suggestion.is_some()) {
+            CHECKED_TOO
+        } else {
+            CHECKED
+        };
         part.push(
-            foot.push(small(CHECKED, skin))
+            foot.push(small(checked, skin))
                 .push(row![sent_button(skin).padding([2, 0])])
                 .padding(Padding {
                     top: 8.0,
@@ -210,10 +219,15 @@ impl Page {
     /// The sheet over the pane: exactly what is sent.
     pub fn sheet<'a>(&'a self, about: About<'a>, skin: Skin) -> Option<Element<'a, Window>> {
         self.sent.then(|| {
-            let start = briefing::for_insights(&self.skills, OffsetDateTime::now_utc());
+            let knows = about.knows();
+            let start = briefing::for_insights(&self.skills, &knows, OffsetDateTime::now_utc());
+            let recommends = knows.allowed.recommends();
             let parts = vec![
                 ("At the start", start),
-                ("What it is asked for", insights::request(&self.skills)),
+                (
+                    "What it is asked for",
+                    insights::request(&self.skills, recommends),
+                ),
             ];
             what_is_sent(SENT, parts, about, say(Message::Sent(false)), skin)
         })
@@ -314,6 +328,28 @@ fn page<'a>(source: &'a Source, skin: Skin) -> Element<'a, Window> {
         .into()
 }
 
+/// What the program would do about it, apart from what is so.
+fn suggested<'a>(words: &'a str, skin: Skin) -> Element<'a, Window> {
+    container(
+        row![
+            text("Suggestion").size(12).font(STRONG).color(skin.accent),
+            text(words).size(13).color(skin.ink).width(Fill)
+        ]
+        .spacing(10),
+    )
+    .padding([7, 10])
+    .width(Fill)
+    .style(move |_theme: &Theme| container::Style {
+        background: Some(Background::Color(Color {
+            a: 0.1,
+            ..skin.accent
+        })),
+        border: border::rounded(7.0),
+        ..container::Style::default()
+    })
+    .into()
+}
+
 fn insight<'a>(at: usize, insight: &'a Insight, skin: Skin) -> Element<'a, Window> {
     let mut head = row![
         text(&insight.title)
@@ -328,6 +364,9 @@ fn insight<'a>(at: usize, insight: &'a Insight, skin: Skin) -> Element<'a, Windo
         head = head.push(subject);
     }
     let mut part = column![head, text(&insight.text).size(13).color(skin.ink)].spacing(7);
+    if let Some(suggestion) = &insight.suggestion {
+        part = part.push(suggested(suggestion, skin));
+    }
     let figures = insight.figures.iter().map(|printed| {
         let (name, value) = in_words(printed);
         let tone = match printed.figure {

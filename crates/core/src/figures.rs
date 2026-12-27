@@ -671,6 +671,7 @@ mod tests {
             quantity: (instrument != CASH).then_some(quantity),
             value,
             price: None,
+            cost: None,
         }
     }
 
@@ -697,6 +698,7 @@ mod tests {
                 .map(|key| Account {
                     key,
                     source: source.clone(),
+                    guess: None,
                 })
                 .collect(),
             instruments: positions
@@ -708,6 +710,8 @@ mod tests {
                 .collect(),
             positions,
             left_out: Vec::new(),
+            trades: Vec::new(),
+            with_costs: true,
         }
     }
 

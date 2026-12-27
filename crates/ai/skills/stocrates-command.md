@@ -15,6 +15,9 @@ about it. It changes nothing, places no order and reaches no brokerage.
 
 ```sh
 stocrates portfolio
+stocrates position PEP
+stocrates accounts
+stocrates odds PEP --fall 8 --rise 6
 stocrates history PEP --range 6m
 stocrates compare portfolio SPY QQQ --range 1y
 stocrates quote SPY BND
@@ -27,7 +30,10 @@ stocrates skills get what-moved
 - Every command says what it takes with `--help`.
 - `portfolio` reads what the app worked out at its last look and names the time.
   With `--fresh` it downloads the prices again first, which takes some seconds.
-- `history`, `compare`, `quote`, `search`, `watchlist` and `--fresh` ask the
+- `position` gives the lots of one holding with their gains and the kinds of account
+  they are in, and `accounts` the kinds of account with their cash. `odds` counts how
+  often a price fell or rose so far before.
+- `odds`, `history`, `compare`, `quote`, `search`, `watchlist` and `--fresh` ask the
   sources of prices that the investor switched on. In a sandbox without a network,
   such as Codex's default, they say that no source could be reached. Run them again
   outside it, with the investor's approval. When they say that a source is switched
@@ -41,8 +47,10 @@ stocrates skills get what-moved
 
 ## What it does not say
 
-It gives weights and changes in percent, and no quantities or amounts. Do not ask
-the investor for them unless they bring them up.
+Share counts, costs and amounts are given only when the investor has allowed it in the
+app, in Settings under What the AI Knows. Until then it gives percentages. Do not ask
+the investor for amounts unless they bring them up, and say where they can allow it
+when an answer needs them.
 
 ## How to use what it says
 

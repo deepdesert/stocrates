@@ -126,8 +126,10 @@ impl Page {
         let watched = Watchlist::load(&self.paths).symbols;
         let found = insights::seek(
             tool,
+            about.ai.picked(who.provider),
             desk(&self.paths, about.portfolio),
             &self.skills,
+            &about.knows(),
             table.clone(),
             watched.into_iter().map(|w| w.symbol).collect(),
         );
@@ -318,6 +320,7 @@ mod tests {
     use rust_decimal::Decimal;
     use stocrates_ai::Provider;
     use stocrates_ai::insights::{Figure, Source, Why};
+    use stocrates_ai::knows::Allowed;
     use stocrates_core::model::{Completeness, Movers, Sums, Table};
     use time::macros::{date, datetime};
 
@@ -358,6 +361,8 @@ mod tests {
             name: None,
             table: Some(table),
             ai,
+            allowed: Allowed::default(),
+            goals: "",
         }
     }
 
@@ -376,6 +381,7 @@ mod tests {
                 title: "Example".to_string(),
                 url: "https://www.example.com/a".to_string(),
             }],
+            suggestion: None,
         };
         Insights {
             format_version: 1,

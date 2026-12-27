@@ -6,6 +6,7 @@ use super::super::Message as Window;
 use super::super::ai::common::{
     self, About, COLUMN, beginning, failed, in_all, looked_up, newest, working,
 };
+use super::super::settings::Section;
 use super::super::skin::{
     self, Icon, Press, STRONG, Skin, hint, push_button, quiet, scroll, small, tool_button,
 };
@@ -25,11 +26,12 @@ const BUBBLE: f32 = 540.0;
 const WORDS: f32 = 14.0;
 const FOR: &str = "It sees your holdings in percent, never quantities or dollar amounts, and it can \
      look on the web.";
+const FOR_ALL: &str = "It knows your lots, what you paid and which kinds of account you have, and it can \
+     look on the web.";
 
 const SENT: &str = "Your question goes to the maker of the program that answers, with these. It can also \
      ask for prices and histories, for your watchlist and for how today's mix would have done, and \
-     it can search the web. Your holdings and your watchlist go by name. No quantity and no dollar \
-     amount is in any of it.";
+     it can search the web. Your holdings and your watchlist go by name.";
 
 /// How many suggestions an empty conversation shows.
 const SUGGESTED: usize = 6;
@@ -261,7 +263,7 @@ impl Chat {
         beginning(
             skin::portrait(96.0),
             "Ask Stocrates".to_string(),
-            FOR,
+            if about.allowed.amounts { FOR_ALL } else { FOR },
             grid,
             about,
             skin,
@@ -452,17 +454,9 @@ impl Chat {
                 ..container::Style::default()
             });
         container(
-            column![
-                framed,
-                container(small(
-                    "Answers can be wrong and are no advice. No order is placed, and no brokerage \
-                     is connected.",
-                    skin
-                ))
-                .center_x(Fill)
-            ]
-            .spacing(6)
-            .max_width(COLUMN + 24.0),
+            column![framed, container(foot_note(about, skin)).center_x(Fill)]
+                .spacing(6)
+                .max_width(COLUMN + 24.0),
         )
         .center_x(Fill)
         .padding(Padding {
@@ -496,11 +490,38 @@ impl Chat {
             return Some(skin::sheet(sheet.spacing(8), skin).width(400).into());
         }
         self.sent.then(|| {
-            let start = briefing(&self.skills, OffsetDateTime::now_utc());
+            let start = briefing(&self.skills, &about.knows(), OffsetDateTime::now_utc());
             let parts = vec![("At the start of a chat", start)];
             common::what_is_sent(SENT, parts, about, say(Message::Sent(false)), skin)
         })
     }
+}
+
+/// The line under the field: what the AI does not know yet, or how far an
+/// answer can be trusted.
+fn foot_note<'a>(about: About<'a>, skin: Skin) -> Element<'a, Window> {
+    if !about.allowed.amounts {
+        return row![
+            small("It only sees percentages.", skin),
+            quiet(
+                text("Let It See Your Shares and Costs\u{2026}")
+                    .size(11)
+                    .color(skin.accent),
+                Window::Settings(Section::Knows),
+                skin
+            )
+            .padding([1, 4])
+        ]
+        .spacing(2)
+        .align_y(Center)
+        .into();
+    }
+    let words = if about.allowed.recommends() {
+        "It is an AI and no adviser, and it can be wrong. You decide, and no order is placed."
+    } else {
+        "Answers can be wrong and are no advice. No order is placed, and no brokerage is connected."
+    };
+    small(words, skin).into()
 }
 
 /// A question to begin with, from a skill.

@@ -30,8 +30,14 @@ case "$1 $2" in
     say() { printf '%s\n' "$1"; }
     looks() { say "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"$1\",\"input\":$2}]}}"; }
     words() { say "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"$1\"}}}"; }
+    efforts='"supportedEffortLevels":["low","medium","high","xhigh","max"]'
     while read -r line; do
         case "$line" in
+        *'"initialize"'*)
+            # Greeted, it names the models of the plan.
+            say "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"greet\",\"response\":{\"models\":[{\"value\":\"default\",\"resolvedModel\":\"m-1\"},{\"value\":\"opus\",\"resolvedModel\":\"m-1\",\"displayName\":\"Opus 5.6\",$efforts},{\"value\":\"fable\",\"displayName\":\"Fable 5.2\",$efforts},{\"value\":\"sonnet\",\"displayName\":\"Sonnet 5.6\",$efforts},{\"value\":\"haiku\",\"displayName\":\"Haiku 5.5\",$efforts}]}}}"
+            continue
+            ;;
         *"bring the insights"*)
             # A search for insights. The second look-up waits, so that a picture
             # can show it under way.

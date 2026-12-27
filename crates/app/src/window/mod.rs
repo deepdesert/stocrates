@@ -13,6 +13,7 @@ pub mod format;
 pub mod holdings;
 pub mod import;
 pub mod insights;
+pub mod knows;
 pub mod menu;
 pub mod prefs;
 pub mod settings;
@@ -40,7 +41,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use stocrates_core::market::MarketSource;
 use stocrates_core::market::perps::PerpSource;
-use stocrates_core::model::{Broker, ImportReport, Table, has_ticker};
+use stocrates_core::model::{AccountType, Broker, ImportReport, Table, has_ticker};
 use stocrates_core::prices::PriceSource;
 use stocrates_core::{
     Engine, Failure, Look, Notice, PortfolioTable, Portfolios, Progress, StandIns,
@@ -59,6 +60,8 @@ macro_rules! about {
             name: ($app.portfolios.portfolios.len() > 1).then_some(name),
             table: $app.table.as_ref().map(|s| &s.table),
             ai: &$app.ai,
+            allowed: $app.knows.allowed(),
+            goals: &shown.goals,
         }
     }};
 }
@@ -123,6 +126,8 @@ pub struct Held {
     pub key: String,
     pub broker: Broker,
     pub positions: usize,
+    /// The kind of account that its file gives away.
+    pub guess: Option<AccountType>,
 }
 
 #[derive(Debug, Clone)]
@@ -199,6 +204,9 @@ pub enum Message {
     Skills(skills::Message),
     /// Where prices come from, a section of Settings.
     Sources(sources::Message),
+    Knows(knows::Message),
+    /// The kind of an account was chosen.
+    SetType(String, AccountType),
     /// A question is asked in the chat, from another part of the window.
     Try(String),
     /// A page on the web that an AI program named is opened.
@@ -232,6 +240,9 @@ pub struct App<P: PriceSource> {
     chat: chat::Chat,
     skills: skills::Page,
     sources: sources::Page,
+    knows: knows::Page,
+    /// Whether a broker's file was imported before costs were kept.
+    older: bool,
     portfolios: Portfolios,
     /// Every account that was imported.
     accounts: Vec<Held>,
@@ -311,6 +322,8 @@ impl<P: PriceSource> App<P> {
         let chat = chat::Chat::new(engine.paths());
         let skills = skills::Page::new(engine.paths());
         let sources = sources::Page::new(engine.settings(), engine.paths());
+        let knows = knows::Page::new(engine.paths(), &engine.portfolios());
+        let older = without_costs(&engine);
         let mut app = Self {
             engine,
             stocks,
@@ -320,6 +333,8 @@ impl<P: PriceSource> App<P> {
             chat,
             skills,
             sources,
+            knows,
+            older,
             today,
             portfolios,
             accounts,
@@ -476,6 +491,7 @@ impl<P: PriceSource> App<P> {
                             self.accounts.iter().map(|a| a.key.clone()).collect();
                         self.accounts = held_accounts(&self.engine);
                         self.unlisted = unlisted_holdings(&self.engine);
+                        self.older = without_costs(&self.engine);
                         if self.portfolios.portfolios.len() > 1 && !before.is_empty() {
                             self.fresh = self
                                 .accounts
@@ -553,7 +569,23 @@ impl<P: PriceSource> App<P> {
             }
             Message::AddPortfolio => {
                 self.portfolios.add("");
+                self.knows.follow(&self.portfolios);
                 self.regroup()
+            }
+            Message::Knows(message) => {
+                if let Some((id, goals)) = self.knows.update(message) {
+                    self.portfolios.set_goals(&id, &goals);
+                    self.save_portfolios();
+                }
+                if let Some(failure) = self.knows.failure.take() {
+                    self.failure = Some(failure);
+                }
+                Task::none()
+            }
+            Message::SetType(account, kind) => {
+                self.portfolios.types.insert(account, kind);
+                self.save_portfolios();
+                Task::none()
             }
             Message::RenamePortfolio(id, name) => {
                 // A name changes no figure, so nothing is worked out again.
@@ -569,6 +601,7 @@ impl<P: PriceSource> App<P> {
             }
             Message::RemovePortfolio(id) => {
                 if self.portfolios.remove(&id) {
+                    self.knows.follow(&self.portfolios);
                     self.regroup()
                 } else {
                     Task::none()
@@ -1128,6 +1161,8 @@ impl<P: PriceSource> App<P> {
                     ai: &self.ai,
                     skills: &self.skills,
                     sources: &self.sources,
+                    knows: &self.knows,
+                    older: self.older,
                     doctor: &self.doctor,
                 },
                 skin,
@@ -1729,6 +1764,15 @@ fn unlisted_holdings<P: PriceSource>(engine: &Engine<P>) -> Vec<Unlisted> {
 }
 
 /// Every account of each broker's newest import.
+/// Whether the holdings of a broker whose file has costs or purchases were
+/// imported before the app kept those.
+fn without_costs<P: PriceSource>(engine: &Engine<P>) -> bool {
+    let snapshots = engine.holdings().unwrap_or_default();
+    snapshots
+        .iter()
+        .any(|snapshot| snapshot.broker != Broker::Empower && !snapshot.with_costs)
+}
+
 fn held_accounts<P: PriceSource>(engine: &Engine<P>) -> Vec<Held> {
     engine
         .holdings()
@@ -1738,6 +1782,7 @@ fn held_accounts<P: PriceSource>(engine: &Engine<P>) -> Vec<Held> {
             snapshot.accounts.iter().map(|account| Held {
                 key: account.key.clone(),
                 broker: snapshot.broker,
+                guess: account.guess,
                 positions: snapshot
                     .positions
                     .iter()

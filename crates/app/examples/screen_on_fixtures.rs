@@ -630,6 +630,7 @@ impl<P: PriceSource> Harness<P> {
                         "accounts" => Section::Accounts,
                         "stand-ins" => Section::StandIns,
                         "ai" => Section::Ai,
+                        "knows" => Section::Knows,
                         "skills" => Section::Skills,
                         "sources" => Section::Sources,
                         "appearance" => Section::Appearance,

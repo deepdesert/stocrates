@@ -18,8 +18,8 @@ use tools::Tools;
 
 const ABOUT: &str = "Asks the Stocrates app about your portfolio, your watchlist and the prices \
                      of any stock or fund. It changes nothing and places no order.";
-const MORE: &str = "With no command it opens the app.\n\nIt gives weights and changes in percent, \
-                    and no quantities or amounts.\nAn agent finds the guide to this command with: \
+const MORE: &str = "With no command it opens the app.\n\nIt gives percentages, \
+                    and share counts and costs only when the app's Settings allow it.\nAn agent finds the guide to this command with: \
                     stocrates skills get stocrates-command\nThe skills come to Claude Code \
                     and Codex with: stocrates plugin install";
 
@@ -58,6 +58,7 @@ pub fn command_line() -> Clap {
                     .num_args(1..)
                     .value_name("SYMBOL"),
                 Shape::OneOf(words) => arg.long(argument.name).value_parser(words.to_vec()),
+                Shape::Number => arg.long(argument.name).value_name("NUMBER"),
             });
         }
         if asked.name == "portfolio" {

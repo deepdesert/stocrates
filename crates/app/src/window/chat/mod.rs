@@ -251,7 +251,10 @@ impl Chat {
             return None;
         }
         let today = dates::today_in_new_york();
-        let told = format!("{today}\n{}", self.skills.listed());
+        let (knows, picked) = (about.knows(), about.ai.picked(who.provider));
+        // A chat goes on with the same program until something it was told at the
+        // start is another.
+        let told = format!("{today}\n{}\n{knows:?}\n{picked:?}", self.skills.listed());
         let goes_on = talk
             .session
             .as_ref()
@@ -261,9 +264,11 @@ impl Chat {
             self.run += 1;
             let run = self.run;
             let setup = Setup {
-                briefing: briefing(&self.skills, OffsetDateTime::now_utc()),
+                briefing: briefing(&self.skills, &knows, OffsetDateTime::now_utc()),
                 person: PERSON.to_string(),
                 tools: Some(tools),
+                model: picked.model,
+                effort: picked.effort,
                 earlier: talk.kept.lines(),
                 ..Setup::default()
             };
@@ -467,6 +472,7 @@ mod tests {
     use super::*;
     use stocrates_ai::Provider;
     use stocrates_ai::chat::Step;
+    use stocrates_ai::knows::Allowed;
 
     fn about<'a>(ai: &'a Ai, portfolio: &'a str) -> About<'a> {
         About {
@@ -474,6 +480,8 @@ mod tests {
             name: None,
             table: None,
             ai,
+            allowed: Allowed::default(),
+            goals: "",
         }
     }
 

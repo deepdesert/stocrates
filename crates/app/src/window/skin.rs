@@ -189,6 +189,8 @@ pub enum Icon {
     Appearance,
     /// Where prices come from.
     Sources,
+    /// An eye, for what the AI knows.
+    Knows,
     StandIns,
     Star,
     StarFull,
@@ -330,6 +332,9 @@ impl Glyph for Icon {
             ),
             Icon::Sources => drawing!(
                 r#"<ellipse cx="8" cy="4.2" rx="5.2" ry="2"/><path d="M2.8 4.2v7.6c0 1.1 2.3 2 5.2 2s5.2-.9 5.2-2V4.2M2.8 8c0 1.1 2.3 2 5.2 2s5.2-.9 5.2-2"/>"#
+            ),
+            Icon::Knows => drawing!(
+                r#"<path d="M1.6 8C3.3 5.1 5.4 3.7 8 3.7S12.7 5.1 14.4 8C12.7 10.9 10.6 12.3 8 12.3S3.3 10.900 1.6 8Z"/><circle cx="8" cy="8" r="2"/>"#
             ),
             Icon::Appearance => drawing!(
                 r##"<circle cx="8" cy="8" r="5.6"/><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2z" fill="#000"/>"##

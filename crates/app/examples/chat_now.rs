@@ -21,9 +21,19 @@ use stocrates_ai::ask::briefing::briefing;
 use stocrates_ai::ask::skills::Skills;
 use stocrates_ai::chat::{Ask, Said, Setup, Tools, open};
 use stocrates_ai::insights::{self, Came};
-use stocrates_ai::{PERSON, Provider, Tool, app, here, tools};
+use stocrates_ai::knows::Knows;
+use stocrates_ai::{PERSON, Picked, Provider, Tool, app, here, tools};
 use stocrates_core::Paths;
 use time::OffsetDateTime;
+
+/// What the portfolio in that folder allows to be known.
+fn knows(paths: &Paths) -> Knows {
+    let portfolios = std::fs::read(paths.portfolios_file())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<stocrates_core::Portfolios>(&bytes).ok())
+        .unwrap_or_default();
+    Knows::of(paths, portfolios.shown())
+}
 
 #[tokio::main]
 async fn main() {
@@ -60,7 +70,11 @@ async fn main() {
         return;
     }
     let setup = Setup {
-        briefing: briefing(&Skills::load(&paths), OffsetDateTime::now_utc()),
+        briefing: briefing(
+            &Skills::load(&paths),
+            &knows(&paths),
+            OffsetDateTime::now_utc(),
+        ),
         person: PERSON.to_string(),
         tools: Some(tools),
         ..Setup::default()
@@ -116,8 +130,10 @@ async fn look_for_insights(tool: Tool, tools: Tools, paths: &Paths) {
     let started = Instant::now();
     let mut came = Box::pin(insights::seek(
         tool,
+        Picked::default(),
         tools,
         &Skills::load(paths),
+        &knows(paths),
         table.table,
         watched,
     ));
@@ -142,6 +158,9 @@ async fn look_for_insights(tool: Tool, tools: Tools, paths: &Paths) {
                         insight.text,
                         figures.join(", ")
                     );
+                    if let Some(suggestion) = &insight.suggestion {
+                        println!("  Suggestion: {suggestion}");
+                    }
                     for source in &insight.sources {
                         println!("  {} <{}>", source.title, source.url);
                     }

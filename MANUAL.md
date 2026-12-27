@@ -78,8 +78,8 @@ all of it.
 *   It gives no advice. The figures are arithmetic on your files and downloaded
     prices. What the AI says can be wrong, and it is told to leave the decision
     to you.
-*   It gives the AI no quantity and no dollar amount, so the AI cannot answer a
-    question about them.
+*   Until you allow more, it gives the AI percentages only, so the AI cannot
+    answer a question about amounts.
 *   Prices can be late or wrong, and those of mutual funds arrive in the
     evening.
 *   It sees only the files of those three sources. Anything you hold elsewhere
@@ -248,13 +248,23 @@ whom they are signed in as and how much of each plan is used.
 ## Insights and Chat
 
 Both run Claude Code or Codex, the programs on your Mac, with the account you
-have there, and spend some of its plan. A button chooses the program when you
-are signed in to both.
+have there, and spend some of its plan. Under the field you choose the program,
+the model and how hard it is to think. The programs name the models that your
+plan has.
 
 *   **What the AI gets.** The names of your holdings with their weights and
-    changes in percent, your watchlist, public prices and histories, and how
-    today's mix would have done. It gets no quantity, no dollar amount, no
-    account number and no portfolio's name, and only the portfolio on screen.
+    changes in percent, the kinds of account they are in, your watchlist, public
+    prices and histories, how often a price moved so far before, and how today's
+    mix would have done. It gets no account number and no portfolio's name, and
+    only the portfolio on screen.
+*   **What it gets when you allow it.** Under **What the AI Knows**, in
+    Settings, you can let it see share counts, costs, lots and cash. It then
+    knows what you paid, which lots are under water, and what you bought in the
+    last 30 days. This is switched off to begin with.
+*   **What you say about yourself.** The same page has a field for each
+    portfolio: what the money is for, what you want to reach, what you would
+    never do. It is read at the start of every chat and every search for
+    insights.
 *   **What it can do.** Look on the web and ask the app its questions. It has no
     shell, opens no file, and knows nothing of your own setup of Claude Code or
     Codex.
@@ -295,8 +305,9 @@ stocrates compare portfolio SPY QQQ --range 1y
 stocrates --help
 ```
 
-The command gives percentages and changes nothing. With more than one portfolio
-it speaks of the one the app shows, unless `--portfolio <name>` names another.
+The command changes nothing. It gives percentages, and share counts and costs
+only when the AI may know them. With more than one portfolio it speaks of the
+one the app shows, unless `--portfolio <name>` names another.
 
 ## The figures
 
@@ -379,8 +390,8 @@ The code is in four crates:
 
 Two parts are crates of their own, which other apps can use too:
 [icing](https://github.com/deepdesert/crates/tree/main/icing), the look of the
-window, and [mentat](https://github.com/deepdesert/crates/tree/main/mentat), which
-runs Claude Code and Codex and knows their accounts and quotas.
+window, and [mentat](https://github.com/deepdesert/crates/tree/main/mentat),
+which runs Claude Code and Codex and knows their accounts and quotas.
 
 ```sh
 cargo run --release -p stocrates
@@ -408,10 +419,10 @@ Six example programs help when checking by hand:
     comes back. With `--listen 60` it also counts the live prices of each
     session. With `--simulated` it says what each symbol might cost by the
     markets that never close, and which market that comes from.
-*   `cargo run -p stocrates-ai --example ai_now` asks the AI programs on this
-    Mac who is signed in and how much is used, and prints no name and no
-    address. With `-- --links` it starts a sign-in with each, says where the
-    link leads, and calls it off.
+*   `cargo run -p mentat --example quotas`, in the repository of the shared
+    crates, asks the AI programs on this Mac who is signed in and how much is
+    used, and prints no name and no address. With `-- --links` it starts a
+    sign-in with each, says where the link leads, and calls it off.
 *   `cargo run -p stocrates --example chat_now -- --home <folder> "..."` asks
     the installed Claude Code or Codex about the holdings in a folder, as the
     chat does. With `--insights` it looks for insights. It spends some of the

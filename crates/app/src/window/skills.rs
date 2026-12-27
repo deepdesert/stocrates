@@ -26,8 +26,7 @@ pub const ABOUT: &str = "A skill is a short guide that tells the AI how to go ab
      you do not want, or write your own.";
 
 const OUTSIDE: &str = "Claude Code and Codex can ask about your portfolio when you use them elsewhere, in a \
-     terminal or in Orca. They get what the chat gets: percentages, and no quantities or dollar \
-     amounts. In Orca each Claude account has settings of its own, so type this in one of its \
+     terminal or in Orca. They are told what the chat is told. In Orca each Claude account has settings of its own, so type this in one of its \
      terminals: stocrates plugin install";
 /// The longest line under a skill's title, in characters.
 const LINE: usize = 88;

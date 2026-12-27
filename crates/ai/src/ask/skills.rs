@@ -26,13 +26,14 @@ pub const TERMINAL: &str = "stocrates-command";
 pub const INSIGHTS: &str = "insights";
 
 /// The guides that come with the app, in the order they are listed.
-const BROUGHT: [&str; 12] = [
+const BROUGHT: [&str; 13] = [
     include_str!("../../skills/insights.md"),
     include_str!("../../skills/what-moved.md"),
     include_str!("../../skills/news-that-matters.md"),
     include_str!("../../skills/why-is-it-falling.md"),
     include_str!("../../skills/coming-up.md"),
     include_str!("../../skills/what-do-i-own.md"),
+    include_str!("../../skills/work-a-position.md"),
     include_str!("../../skills/both-sides.md"),
     include_str!("../../skills/stress-test.md"),
     include_str!("../../skills/read-the-results.md"),

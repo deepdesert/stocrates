@@ -1,14 +1,18 @@
 //! What an agent may ask the app. Each question is a command in a terminal and
 //! a tool in the app's own chat, and both give the same words.
 //!
-//! No answer holds a quantity or an amount of a holding. A portfolio is told in
-//! shares of the whole and in percent, and its accounts are only counted.
+//! Until the investor allows more, no answer holds a quantity or an amount of a
+//! holding: a portfolio is told in shares of the whole and in percent. An
+//! account never goes by a digit of its number.
 
 pub mod briefing;
 mod past;
+mod position;
 pub mod skills;
 
+use crate::knows::Allowed;
 use past::{Series, Span};
+use position::Position;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde_json::{Map, Value};
@@ -17,8 +21,9 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::sync::Arc;
 use stocrates_core::engine::Engine;
+use stocrates_core::lots::bought_lately;
 use stocrates_core::market::watchlist::Watchlist;
-use stocrates_core::market::{Facts, MarketSource, Quote, yahoo_page};
+use stocrates_core::market::{Facts, MarketSource, Quote, symbol_of_holding, yahoo_page};
 use stocrates_core::model::{CASH, HoldingRow, Table, has_ticker};
 use stocrates_core::portfolios::PortfolioTable;
 use stocrates_core::prices::{PriceFailure, PriceSource, second_spelling};
@@ -41,6 +46,7 @@ pub enum Shape {
     /// Several symbols.
     Symbols,
     OneOf(&'static [&'static str]),
+    Number,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -70,7 +76,7 @@ const SPAN: Argument = Argument {
 };
 
 /// Every command, in the order they are listed.
-pub const COMMANDS: [Command; 8] = [
+pub const COMMANDS: [Command; 11] = [
     Command {
         name: "portfolio",
         about: "The portfolio's holdings, each with its weight and its changes in percent, what \
@@ -78,6 +84,61 @@ pub const COMMANDS: [Command; 8] = [
                 first for any question about the portfolio.",
         arguments: &[],
         goes_out: false,
+    },
+    Command {
+        name: "position",
+        about: "One holding of the portfolio in full: in which accounts and of which kind (taxable, \
+                IRA, Roth), what it cost, each lot with its day, its gain and whether it is long-term, \
+                and what was bought in the last 30 days. Ask this before anything about selling, \
+                buying more, an average cost or taxes, and never ask the investor for it.",
+        arguments: &[Argument {
+            name: "symbol",
+            about: "The holding as `portfolio` writes it.",
+            shape: Shape::Text,
+            required: true,
+        }],
+        goes_out: false,
+    },
+    Command {
+        name: "accounts",
+        about: "The portfolio's accounts: the kind of each (taxable, IRA, Roth, 401(k)), its part of \
+                the whole and the cash in it.",
+        arguments: &[],
+        goes_out: false,
+    },
+    Command {
+        name: "odds",
+        about: "How often a symbol fell or rose so far within 10, 21 and 63 trading days, counted over \
+                five years, and which of two levels came first. Ask this for \"when will it dip\", for \
+                a price to buy or sell at, and before naming any price level.",
+        arguments: &[
+            Argument {
+                name: "symbol",
+                about: "A ticker as Yahoo writes it.",
+                shape: Shape::Text,
+                required: true,
+            },
+            Argument {
+                name: "fall",
+                about: "A fall to ask about, in percent, such as 8.",
+                shape: Shape::Number,
+                required: false,
+            },
+            Argument {
+                name: "rise",
+                about: "A rise to set against it, in percent, such as 6.",
+                shape: Shape::Number,
+                required: false,
+            },
+            Argument {
+                name: "days",
+                about: "Within how many trading days one of the two has to come. 21 when not given, \
+                        which is a month.",
+                shape: Shape::Number,
+                required: false,
+            },
+        ],
+        goes_out: true,
     },
     Command {
         name: "history",
@@ -258,7 +319,19 @@ impl<P: PriceSource> Desk<P> {
         }
         let text = |name: &str| given.get(name).and_then(Value::as_str).unwrap_or_default();
         match name {
-            "portfolio" => self.table().map(|t| told(&t.table)),
+            "portfolio" => self.table().map(|t| told(&t.table, self.allowed().amounts)),
+            "position" => self.position(text("symbol").trim()),
+            "accounts" => self.accounts(),
+            "odds" => {
+                let number = |name: &str| given.get(name).and_then(a_number);
+                self.odds(
+                    text("symbol").trim(),
+                    number("fall"),
+                    number("rise"),
+                    number("days"),
+                )
+                .await
+            }
             "history" => {
                 self.history(text("symbol"), Span::read(text("range"))?)
                     .await
@@ -274,6 +347,59 @@ impl<P: PriceSource> Desk<P> {
             "skill" => self.skills().guide(text("name").trim()),
             _ => Err(format!("`{name}` is not built.")),
         }
+    }
+
+    fn allowed(&self) -> Allowed {
+        Allowed::load(self.paths())
+    }
+
+    fn position(&self, symbol: &str) -> Result<String, String> {
+        let PortfolioTable { portfolio, table } = self.table()?;
+        let known = symbol_of_holding(&symbol.to_uppercase());
+        let same = |row: &&HoldingRow| {
+            row.instrument.eq_ignore_ascii_case(symbol)
+                || row.name.eq_ignore_ascii_case(symbol)
+                || known.is_some() && symbol_of_holding(&row.instrument) == known
+        };
+        let row = table.holdings.iter().find(same).ok_or_else(|| {
+            format!("This portfolio does not hold {symbol}. `portfolio` lists what it holds.")
+        })?;
+        let (all, files) = self
+            .engine
+            .held(&portfolio.id)
+            .and_then(|held| Ok((held, self.engine.holdings()?)))
+            .map_err(|failure| sentence(symbol, &failure))?;
+        let today = self.engine.today();
+        let position = Position {
+            table: &table,
+            row,
+            all: &all,
+            lately: bought_lately(&files, &row.instrument, today),
+            amounts: self.allowed().amounts,
+            today,
+        };
+        Ok(position.told())
+    }
+
+    fn accounts(&self) -> Result<String, String> {
+        let PortfolioTable { portfolio, table } = self.table()?;
+        let all = self.engine.held(&portfolio.id);
+        let all = all.map_err(|failure| sentence("The accounts", &failure))?;
+        Ok(position::accounts(&table, &all, self.allowed().amounts))
+    }
+
+    async fn odds(
+        &self,
+        symbol: &str,
+        fall: Option<f64>,
+        rise: Option<f64>,
+        days: Option<f64>,
+    ) -> Result<String, String> {
+        let above = |value: Option<f64>| value.map(f64::abs).filter(|v| (0.5..=90.0).contains(v));
+        let days = days.map_or(21, |days| days.clamp(1.0, 252.0) as usize);
+        let from = Span::Days(1826).download_from(self.engine.today());
+        let (series, _) = self.course(symbol, from).await?;
+        past::odds(&series, above(fall), above(rise), days)
     }
 
     /// The saved table of the portfolio that is spoken of.
@@ -468,6 +594,15 @@ fn sentence(about: &str, failure: &Failure) -> String {
         .to_string()
 }
 
+/// A number of a question, which can come as text from a terminal.
+fn a_number(given: &Value) -> Option<f64> {
+    let text = |text: &str| text.trim().trim_end_matches('%').parse().ok();
+    given
+        .as_f64()
+        .or_else(|| given.as_str().and_then(text))
+        .filter(|number: &f64| number.is_finite())
+}
+
 /// The symbols of a question. They come as a list, or as one text with spaces
 /// or commas between them.
 fn symbols(given: Option<&Value>) -> Result<Vec<String>, String> {
@@ -595,9 +730,9 @@ fn counted(count: usize, one: &str, more: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { more })
 }
 
-/// The daily table in words, without a quantity or an amount. This is all that
-/// an agent is given of it.
-pub fn told(table: &Table) -> String {
+/// The daily table in words, without a quantity or an amount. `more` says
+/// whether an agent can ask for those.
+pub fn told(table: &Table, more: bool) -> String {
     let mut said = String::new();
     let newest = table.newest_price_date;
     let day = newest.map_or("no date".to_string(), long);
@@ -625,9 +760,15 @@ pub fn told(table: &Table) -> String {
     }
     let _ = write!(
         said,
-        "\n{} in {}. Quantities and amounts are not given out.\n\n",
+        "\n{} in {}. {}\n\n",
         counted(table.holdings.len(), "holding", "holdings"),
-        counted(table.accounts.len(), "account", "accounts")
+        counted(table.accounts.len(), "account", "accounts"),
+        if more {
+            "Share counts, costs and lots are in `position`, amounts and cash in `accounts`."
+        } else {
+            "Share counts and amounts are not given out. Gains, lots and the kinds of account are in \
+             `position` and `accounts`, in percent."
+        }
     );
     said.push_str(
         "symbol | name | kind | weight | today | added to today, points | 5 days | 20 days | down \

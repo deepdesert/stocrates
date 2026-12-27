@@ -3,7 +3,8 @@
 
 use iced::theme::Mode;
 use serde::{Deserialize, Serialize};
-use stocrates_ai::Provider;
+use std::collections::BTreeMap;
+use stocrates_ai::{Picked, Provider};
 use stocrates_core::{Failure, Paths};
 
 /// The appearance the investor chose on the Settings pane.
@@ -100,6 +101,9 @@ struct Stored {
     /// The program that answers in Insights and in Chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     answers: Option<Provider>,
+    /// The model and the effort chosen for each program.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    picked: BTreeMap<Provider, Picked>,
 }
 
 /// What was saved. With no file, or one that cannot be read, everything is as
@@ -148,6 +152,15 @@ pub fn answers(paths: &Paths) -> Option<Provider> {
 
 pub fn save_answers(paths: &Paths, provider: Provider) -> Result<(), Failure> {
     change(paths, |stored| stored.answers = Some(provider))
+}
+
+/// The model and the effort that were chosen for each program.
+pub fn picked(paths: &Paths) -> BTreeMap<Provider, Picked> {
+    stored(paths).picked
+}
+
+pub fn save_picked(paths: &Paths, picked: &BTreeMap<Provider, Picked>) -> Result<(), Failure> {
+    change(paths, |stored| stored.picked = picked.clone())
 }
 
 pub fn save_quota(paths: &Paths, quota: Quota) -> Result<(), Failure> {

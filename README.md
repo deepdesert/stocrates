@@ -86,15 +86,16 @@ They run [Claude Code](https://code.claude.com/docs/en/setup) or
 you have there, and spend some of its plan. Everything else works without them.
 
 The AI gets the names of your holdings, with their weights and changes in
-percent. It gets no quantity, no dollar amount and no account number. **What is
-sent**, in the chat, shows it word for word.
+percent, and the kinds of account you have. Share counts, costs and lots stay
+with the app until you switch them on in Settings, and an account number is
+never given. **What is sent**, in the chat, shows it word for word.
 
 ## What leaves your Mac
 
 *   Ticker symbols, and what you type into the watchlist's search, go to the
     data sources that are switched on.
-*   When you use Insights or Chat, those names and percentages and your
-    questions go to Anthropic or OpenAI, and the AI's searches go to the web.
+*   When you use Insights or Chat, what the AI gets and your questions go to
+    Anthropic or OpenAI, and the AI's searches go to the web.
 *   The AI programs ask their makers who is signed in and how much is used.
 
 There is no server behind this app, no account and no tracking.
