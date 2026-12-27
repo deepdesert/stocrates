@@ -39,7 +39,7 @@ You need a Mac, Apple's command line tools (`xcode-select --install`) and
 [Rust](https://rustup.rs).
 
 ```sh
-git clone https://github.com/secondshift-labs/stocrates
+git clone https://github.com/deepdesert/stocrates
 cd stocrates
 sh scripts/make-app.sh
 open target/release/Stocrates.app
@@ -112,8 +112,8 @@ Nothing here is investment advice, and the app places no order.
 
 ## License
 
-[MIT](LICENSE). What comes from other projects is in
-[THIRD_PARTY.md](THIRD_PARTY.md).
+[MIT](LICENSE), copyright © 2026 Haris Khan. What comes from other projects is
+in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 The names of Anthropic, OpenAI, Google, Yahoo, Tiingo, Hyperliquid, Schwab,
 Vanguard and Empower and of their products belong to them. Stocrates is not
