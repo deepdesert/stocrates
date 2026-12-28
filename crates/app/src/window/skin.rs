@@ -181,6 +181,8 @@ pub enum Icon {
     Close,
     Up,
     Down,
+    /// Points at a row that can be opened. An open one points down.
+    Right,
     Settings,
     Add,
     Remove,
@@ -251,6 +253,7 @@ impl Glyph for Icon {
             Icon::Close => drawings::CLOSE,
             Icon::Up => drawing!(r#"<path d="M4.4 9.8 8 6.2l3.6 3.6"/>"#),
             Icon::Down => drawing!(r#"<path d="M4.4 6.2 8 9.8l3.6-3.6"/>"#),
+            Icon::Right => drawing!(r#"<path d="M6.2 4.4 9.8 8l-3.6 3.6"/>"#),
             Icon::Settings => drawing!(
                 r#"<circle cx="8" cy="8" r="4.2"/><circle cx="8" cy="8" r="1.6"/><path d="M8 1.9v1.9M8 12.2v1.9M1.9 8h1.9M12.2 8h1.9M3.7 3.7l1.35 1.35M10.95 10.95l1.35 1.35M3.7 12.3l1.35-1.35M10.95 5.05l1.35-1.35"/>"#
             ),
@@ -762,6 +765,28 @@ pub fn notice<'a>(words: &'a str, dismiss: Message, skin: Skin) -> Element<'a, M
         ..container::Style::default()
     })
     .into()
+}
+
+/// Two figures that belong together, such as a percentage and the dollars it
+/// stands for: the second is smaller and under the first, and both keep to the
+/// right.
+pub fn figures<'a>(
+    first: Option<String>,
+    second: Option<String>,
+    color: Color,
+) -> Element<'a, Message> {
+    let mut lines = iced::widget::column![].spacing(1).align_x(iced::Right);
+    if let Some(words) = first {
+        lines = lines.push(figure(words, color));
+    }
+    if let Some(words) = second {
+        let faint = Color {
+            a: color.a * 0.8,
+            ..color
+        };
+        lines = lines.push(text(words).size(11).font(FIGURE).color(faint));
+    }
+    lines.into()
 }
 
 /// A figure in a column.

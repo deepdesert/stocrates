@@ -1,12 +1,15 @@
-//! How numbers are written on the screen.
+//! How numbers are written on the screen. A decimal number loses its further
+//! digits when it is written with two, so each is rounded first.
 
 use rust_decimal::Decimal;
 use stocrates_core::dates;
+use stocrates_core::model::two_decimals;
 use time::macros::format_description;
 use time::{Date, OffsetDateTime};
 
 /// Dollars with thousands separators, such as `$12,320.50`.
 pub fn money(amount: Decimal) -> String {
+    let amount = two_decimals(amount);
     let text = format!("{:.2}", amount.abs());
     let (whole, cents) = text.split_once('.').unwrap_or((&text, "00"));
     let mut grouped = String::new();
@@ -28,6 +31,7 @@ pub fn money(amount: Decimal) -> String {
 
 /// A change in dollars, with its sign, such as `+$60.10`.
 pub fn signed_money(amount: Decimal) -> String {
+    let amount = two_decimals(amount);
     if amount.is_sign_negative() && !amount.is_zero() {
         money(amount)
     } else {
@@ -37,6 +41,7 @@ pub fn signed_money(amount: Decimal) -> String {
 
 /// A change in percent, with its sign, such as `+0.49%`.
 pub fn signed_pct(value: Decimal) -> String {
+    let value = two_decimals(value);
     if value.is_sign_negative() && !value.is_zero() {
         format!("\u{2212}{:.2}%", value.abs())
     } else {
@@ -46,11 +51,12 @@ pub fn signed_pct(value: Decimal) -> String {
 
 /// A share of the whole, such as `69.08%`.
 pub fn share(value: Decimal) -> String {
-    format!("{value:.2}%")
+    format!("{:.2}%", two_decimals(value))
 }
 
 /// What a holding added to the total, in points, such as `+0.34 pts`.
 pub fn points(value: Decimal) -> String {
+    let value = two_decimals(value);
     if value.is_sign_negative() && !value.is_zero() {
         format!("\u{2212}{:.2} pts", value.abs())
     } else {
@@ -174,6 +180,18 @@ pub fn host(address: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rust_decimal::dec;
+
+    #[test]
+    fn a_number_is_rounded_and_not_cut_off() {
+        assert_eq!(super::money(dec!(126.0593)), "$126.06");
+        assert_eq!(super::signed_money(dec!(-1234.565)), "\u{2212}$1,234.57");
+        assert_eq!(super::signed_pct(dec!(0.6563)), "+0.66%");
+        assert_eq!(super::signed_pct(dec!(-0.001)), "+0.00%");
+        assert_eq!(super::share(dec!(99.996)), "100.00%");
+        assert_eq!(super::points(dec!(-0.445)), "\u{2212}0.45 pts");
+    }
+
     #[test]
     fn market_numbers_are_short_and_carry_their_sign() {
         assert_eq!(super::price(7430.93), "7,430.93");
@@ -200,7 +218,6 @@ mod tests {
     }
 
     use super::*;
-    use rust_decimal::dec;
 
     #[test]
     fn money_has_separators_and_two_decimals() {

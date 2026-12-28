@@ -115,6 +115,15 @@ impl AccountType {
     }
 }
 
+/// The days whose trades are known, the first and the last included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Covered {
+    #[serde(with = "date_text")]
+    pub from: Date,
+    #[serde(with = "date_text")]
+    pub to: Date,
+}
+
 /// One account of one broker. Its key is the broker's name plus the last digits
 /// of the account number. The full number is never stored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,6 +134,16 @@ pub struct Account {
     /// say otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guess: Option<AccountType>,
+    /// The days whose trades are known. `None` when no file listed any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covered: Option<Covered>,
+    /// The day of the broker's own list of this account's lots, if there is one.
+    #[serde(
+        default,
+        with = "date_text::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub listed: Option<Date>,
 }
 
 /// One row of a holdings file that was kept.
@@ -149,8 +168,13 @@ pub struct Position {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TradeKind {
-    // On one day shares are bought before they are moved or sold, and they
-    // leave one account before they reach another.
+    // On one day a split comes first, before the market opens. Shares are bought
+    // before they are moved or sold, and they leave one account before they
+    // reach another.
+    /// The shares that a split added to those that were there.
+    SplitAdded,
+    /// The shares that a reverse split took from those that were there.
+    SplitTaken,
     Bought,
     /// Bought with a payout.
     Reinvested,
@@ -171,6 +195,34 @@ pub struct Trade {
     pub quantity: Decimal,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<Decimal>,
+}
+
+/// Which shares a sale takes first, as it is set at the broker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sells {
+    #[default]
+    Oldest,
+    Newest,
+    Dearest,
+}
+
+/// Shares that were bought together, as a broker's own list has them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedLot {
+    pub account: String,
+    pub instrument: String,
+    #[serde(
+        default,
+        with = "date_text::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub bought: Option<Date>,
+    pub quantity: Decimal,
+    /// What all of it cost, with the losses of wash sales.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<Decimal>,
+    pub sells: Sells,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,6 +255,9 @@ pub struct Snapshot {
     /// The trades that the file lists. It reaches back for a year or two.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trades: Vec<Trade>,
+    /// The lots of the accounts for which the broker listed them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lots: Vec<ListedLot>,
     /// Whether the file was read for costs and trades. An import before 27
     /// December 2026 left them out.
     #[serde(default)]
@@ -213,7 +268,70 @@ pub struct Snapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportReport {
     pub snapshots: Vec<Snapshot>,
+    /// What became of each file, in the order they were given.
+    pub files: Vec<FileNote>,
     pub saved: bool,
+}
+
+/// What became of one file of an import.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileNote {
+    pub file_name: String,
+    pub found: Found,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Found {
+    /// What some accounts hold.
+    Holdings {
+        broker: Broker,
+        accounts: usize,
+        positions: usize,
+        as_of: Date,
+    },
+    /// The trades of one account.
+    Trades {
+        broker: Broker,
+        /// The account's key.
+        account: String,
+        trades: usize,
+        covered: Covered,
+    },
+    /// The broker's own list of lots.
+    Lots {
+        broker: Broker,
+        lots: usize,
+        as_of: Date,
+    },
+    /// The trades of a file whose holdings are older than those of another. They
+    /// reach further back than the other's.
+    OlderTrades {
+        broker: Broker,
+        /// The name of the file with the newer holdings.
+        newer: String,
+    },
+    /// The file is not used, and why.
+    Unused(Unused),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unused {
+    /// No reader knows it.
+    Unknown,
+    /// It could not be opened.
+    Unopened,
+    /// Another file has the same content.
+    Twice(String),
+    /// Another file has newer holdings of the same accounts.
+    Older(String),
+    /// It lists trades, and does not say of which account. That stands in the
+    /// name the broker gave it.
+    NoAccount,
+    /// It is about an account that holds nothing known. The digits are those that
+    /// end the account's number.
+    NotHeld(Broker, String),
+    /// A newer list of the same lots is known.
+    OlderLots,
 }
 
 /// The kind of security, as the price source gives it.
@@ -320,6 +438,40 @@ pub struct HoldingRow {
     /// The source of the price, when it is not Yahoo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price_from: Option<DataSource>,
+    /// What all of it cost, when that is known in every account that has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<Decimal>,
+    /// How many shares all accounts have together. Cash has none, nor has a
+    /// fund that is kept like cash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shares: Option<Decimal>,
+}
+
+impl HoldingRow {
+    /// What one share cost on average.
+    pub fn average(&self) -> Option<Decimal> {
+        let shares = self.shares.filter(|shares| !shares.is_zero())?;
+        Some(self.cost? / shares)
+    }
+
+    /// What one share is worth.
+    pub fn price(&self) -> Option<Decimal> {
+        let shares = self.shares.filter(|shares| !shares.is_zero())?;
+        Some(self.value / shares)
+    }
+
+    /// What it is worth more than it cost.
+    pub fn gain(&self) -> Option<Decimal> {
+        self.cost.map(|cost| self.value - cost)
+    }
+
+    /// The same in percent of the cost.
+    pub fn gain_pct(&self) -> Option<Decimal> {
+        let cost = self.cost.filter(|cost| *cost > Decimal::ZERO)?;
+        Some(two_decimals(
+            (self.value - cost) / cost * Decimal::ONE_HUNDRED,
+        ))
+    }
 }
 
 /// One account's two totals and its change today.

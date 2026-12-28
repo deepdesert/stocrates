@@ -181,6 +181,7 @@ impl HoldingsImporter for EmpowerQuicken {
             as_of: priced_on.or_else(|| first(&all, "DTASOF").and_then(date)),
             rows,
             trades: Vec::new(),
+            trades_from: None,
             types: vec![(account.to_string(), AccountType::Workplace)],
         })
     }

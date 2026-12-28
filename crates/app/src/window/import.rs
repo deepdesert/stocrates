@@ -4,7 +4,7 @@
 //! save it.
 
 use super::Message;
-use super::figures::display_name;
+use super::figures::{display_name, label_of};
 use super::format::{count, money, short_date};
 use super::skin::{
     Icon, MEDIUM, Press, STRONG, Skin, figure, group, head, icon, one_line, push_button, scroll,
@@ -15,7 +15,7 @@ use iced::{Background, Center, Element, Fill, Right, Theme, border};
 use rust_decimal::Decimal;
 use std::path::PathBuf;
 use stocrates_core::Failure;
-use stocrates_core::model::{ImportReport, Snapshot};
+use stocrates_core::model::{FileNote, Found, ImportReport, Snapshot, Unused};
 
 /// What the pane shows before anything has been imported: where the files
 /// go, and what they are.
@@ -29,11 +29,16 @@ pub fn empty<'a>(skin: Skin) -> Element<'a, Message> {
                 .font(STRONG)
                 .color(skin.ink),
             text(
-                "Drop a positions file from Schwab and OfxDownload.csv from Vanguard on this \
-                 window."
+                "Drop your files from Schwab, Vanguard and Empower on this window, as many as \
+                 you have."
             )
             .size(13)
             .color(skin.ink2),
+            small(
+                "From Schwab the positions and the transaction history, from Vanguard \
+                 OfxDownload.csv, from Empower the Quicken file.",
+                skin
+            ),
             Space::new().height(8),
             push_button(
                 "Choose Files\u{2026}",
@@ -94,6 +99,12 @@ pub fn sheet<'a>(
         .filter_map(|f| f.file_name())
         .map(|n| n.to_string_lossy().into_owned())
         .collect();
+    // With a report each file has a line of its own.
+    let names = if report.is_some() {
+        count(names.len(), "file", "files")
+    } else {
+        names.join(", ")
+    };
     let mut body = column![].spacing(12);
     if let Some(failure) = failure {
         let mut said = column![
@@ -129,20 +140,24 @@ pub fn sheet<'a>(
         body = body.push(small("Reading the files\u{2026}", skin));
     }
     if let Some(report) = report {
+        body = body.push(found(&report.files, skin));
         for snapshot in &report.snapshots {
             body = body.push(broker_file(snapshot, skin));
         }
     }
-    let can_save = report.is_some() && !checking && failure.is_none();
+    let something = report.is_some_and(|r| !r.snapshots.is_empty());
+    let can_save = something && !checking && failure.is_none();
     let state = if can_save {
-        "Nothing is saved yet. A broker's file replaces that broker's holdings and leaves the \
-         other's as they were."
+        "Nothing is saved yet. Holdings take the place of what their broker had before, and trades \
+         are added to those already known."
+    } else if report.is_some() && !something {
+        "None of these can be used, so there is nothing to save."
     } else {
         ""
     };
     // With a report the sheet is tall and its middle scrolls. With only a
     // failure to show, it is as tall as what it says.
-    let tall = report.is_some();
+    let tall = something;
     let middle: Element<'a, Message> = if tall {
         scroll(body, skin).height(Fill).into()
     } else {
@@ -155,7 +170,7 @@ pub fn sheet<'a>(
                     .size(15)
                     .font(STRONG)
                     .color(skin.ink),
-                small(names.join(", "), skin),
+                small(names, skin),
             ]
             .spacing(3),
             middle,
@@ -181,6 +196,116 @@ pub fn sheet<'a>(
     } else {
         sheet.into()
     }
+}
+
+/// What became of a file, in words, and whether it is used.
+fn said(found: &Found) -> (String, bool) {
+    let words = match found {
+        Found::Holdings {
+            broker,
+            accounts,
+            positions,
+            as_of,
+        } => {
+            let words = format!(
+                "{}: what {} on {}, {}",
+                broker.title(),
+                if *accounts == 1 {
+                    "1 account held".to_string()
+                } else {
+                    format!("{accounts} accounts held")
+                },
+                short_date(*as_of),
+                count(*positions, "position", "positions")
+            );
+            return (words, true);
+        }
+        Found::Trades {
+            broker,
+            account,
+            trades,
+            covered,
+        } => {
+            let words = format!(
+                "{}: {} since {} {}",
+                label_of(account, *broker),
+                count(*trades, "trade", "trades"),
+                short_date(covered.from),
+                covered.from.year()
+            );
+            return (words, true);
+        }
+        Found::Lots {
+            broker,
+            lots,
+            as_of,
+        } => {
+            let words = format!(
+                "{}: its own list of {} on {}",
+                broker.title(),
+                count(*lots, "lot", "lots"),
+                short_date(*as_of)
+            );
+            return (words, true);
+        }
+        Found::OlderTrades { broker, newer } => {
+            let words = format!(
+                "{}: only its older trades are used. {newer} has newer holdings.",
+                broker.title()
+            );
+            return (words, true);
+        }
+        Found::Unused(why) => match why {
+            Unused::Unknown => {
+                "Not used. It is not a file that Stocrates knows from a broker.".to_string()
+            }
+            Unused::Unopened => "Not used. It could not be opened.".to_string(),
+            Unused::Twice(name) => format!("Not used. It is the same as {name}."),
+            Unused::Older(name) => {
+                format!("Not used. {name} has newer holdings of the same accounts.")
+            }
+            Unused::OlderLots => "Not used. A newer list of the same lots is known.".to_string(),
+            Unused::NoAccount => "Not used. It lists trades and does not say of which account. \
+                                  Keep the name that Schwab gave it."
+                .to_string(),
+            Unused::NotHeld(broker, digits) => format!(
+                "Not used. Nothing is known of {} \u{2026}{digits}. Import its positions as well.",
+                broker.title()
+            ),
+        },
+    };
+    (words, false)
+}
+
+/// The files of an import, each with what became of it.
+fn found(files: &[FileNote], skin: Skin) -> Element<'_, Message> {
+    let mut part = column![container(title("Files", skin)).padding([0, 14])].spacing(6);
+    for file in files {
+        let (words, used) = said(&file.found);
+        let (mark, color) = if used {
+            (Icon::Works, skin.gain)
+        } else {
+            (Icon::Warning, skin.notice)
+        };
+        part = part.push(separator(skin)).push(
+            row![
+                icon(mark, 14.0, color),
+                column![
+                    one_line(file.file_name.clone(), 12.0, skin.ink).font(MEDIUM),
+                    text(words).size(12).color(skin.ink2),
+                ]
+                .spacing(1)
+                .width(Fill),
+            ]
+            .spacing(8)
+            .align_y(Center)
+            .padding([0, 14]),
+        );
+    }
+    group(part.push(Space::new().height(2)), skin)
+        .padding([12, 0])
+        .width(Fill)
+        .into()
 }
 
 struct AccountLine {

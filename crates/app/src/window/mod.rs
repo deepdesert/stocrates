@@ -14,6 +14,7 @@ pub mod holdings;
 pub mod import;
 pub mod insights;
 pub mod knows;
+pub mod lots;
 pub mod menu;
 pub mod prefs;
 pub mod settings;
@@ -159,6 +160,12 @@ pub enum Message {
     /// A click on a row of the table of holdings, or the closing of its
     /// details.
     Select(Option<String>),
+    /// Shows the lots of a holding, or puts them away.
+    Turn(String),
+    /// The same for the chosen one: to the right they are shown.
+    TurnChosen(bool),
+    /// The window has this width now.
+    Sized(f32),
     /// An arrow key: the chosen row moves up or down by so many rows.
     Move(i32),
     /// The table of holdings reports the part of it that is in view.
@@ -218,6 +225,10 @@ pub enum Message {
 #[derive(Debug, Clone)]
 pub struct Shown {
     pub table: Table,
+    /// What it holds account by account, with what was paid for it.
+    pub held: Vec<stocrates_core::lots::Held>,
+    /// The day it is, for how long shares have been held.
+    pub today: Date,
     pub prices_at: Option<OffsetDateTime>,
     pub saved: bool,
 }
@@ -275,6 +286,10 @@ pub struct App<P: PriceSource> {
     ranking: Ranking,
     sort: Sort,
     selected: Option<String>,
+    /// The holdings whose lots are shown in the table.
+    open: BTreeSet<String>,
+    /// How wide the window is.
+    width: f32,
     /// The part of the table of holdings that is in view, as the table last
     /// reported it.
     viewed: Option<scrollable::Viewport>,
@@ -358,6 +373,8 @@ impl<P: PriceSource> App<P> {
             ranking: Ranking::Added,
             sort: Sort::default(),
             selected: None,
+            open: BTreeSet::new(),
+            width: window_settings().size.width,
             viewed: None,
             notices: Vec::new(),
             failure: None,
@@ -411,6 +428,9 @@ impl<P: PriceSource> App<P> {
             }
             iced::Event::Window(window::Event::FileHovered(_)) => Some(Message::FilesHovered),
             iced::Event::Window(window::Event::FilesHoveredLeft) => Some(Message::FilesLeft),
+            iced::Event::Window(
+                window::Event::Opened { size, .. } | window::Event::Resized(size),
+            ) => Some(Message::Sized(size.width)),
             _ => None,
         });
         Subscription::batch([
@@ -561,6 +581,7 @@ impl<P: PriceSource> App<P> {
             Message::ShowPortfolio(id) => {
                 self.portfolios.show(&id);
                 self.selected = None;
+                self.open.clear();
                 self.viewed = None;
                 self.copied = None;
                 self.save_portfolios();
@@ -583,9 +604,10 @@ impl<P: PriceSource> App<P> {
                 Task::none()
             }
             Message::SetType(account, kind) => {
+                // What a lot cost hangs on it: only where a loss counts for the tax
+                // is that of a wash sale added.
                 self.portfolios.types.insert(account, kind);
-                self.save_portfolios();
-                Task::none()
+                self.regroup()
             }
             Message::RenamePortfolio(id, name) => {
                 // A name changes no figure, so nothing is worked out again.
@@ -718,6 +740,26 @@ impl<P: PriceSource> App<P> {
                 } else {
                     symbol
                 };
+                Task::none()
+            }
+            Message::Turn(symbol) => {
+                if !self.open.remove(&symbol) {
+                    self.open.insert(symbol);
+                }
+                Task::none()
+            }
+            Message::TurnChosen(open) => {
+                if let Some(symbol) = self.selected.clone() {
+                    if open {
+                        self.open.insert(symbol);
+                    } else {
+                        self.open.remove(&symbol);
+                    }
+                }
+                Task::none()
+            }
+            Message::Sized(width) => {
+                self.width = width;
                 Task::none()
             }
             Message::Dismiss => {
@@ -872,6 +914,8 @@ impl<P: PriceSource> App<P> {
             .find(|t| t.portfolio.id == *id)
             .map(|t| Shown {
                 table: t.table.clone(),
+                held: self.engine.held(id).unwrap_or_default(),
+                today: (self.today)(),
                 prices_at: self.prices_at,
                 saved: self.saved,
             });
@@ -981,6 +1025,12 @@ impl<P: PriceSource> App<P> {
             match key {
                 keyboard::Key::Named(keyboard::key::Named::ArrowDown) => Some(Message::Move(1)),
                 keyboard::Key::Named(keyboard::key::Named::ArrowUp) => Some(Message::Move(-1)),
+                keyboard::Key::Named(keyboard::key::Named::ArrowRight) => {
+                    Some(Message::TurnChosen(true))
+                }
+                keyboard::Key::Named(keyboard::key::Named::ArrowLeft) => {
+                    Some(Message::TurnChosen(false))
+                }
                 _ => None,
             }
         } else if self.files.is_empty() && self.settings.is_none() && self.pane == Pane::Watchlist {
@@ -1000,13 +1050,10 @@ impl<P: PriceSource> App<P> {
 
     /// The rows of the table of holdings as it is shown, when that pane is on
     /// screen.
-    fn rows(&self) -> Vec<&str> {
+    fn rows(&self) -> Vec<&stocrates_core::model::HoldingRow> {
         match (&self.table, self.pane) {
             (Some(shown), Pane::Holdings(filter)) => {
                 holdings::ordered(&shown.table, filter, self.sort)
-                    .iter()
-                    .map(|h| h.instrument.as_str())
-                    .collect()
             }
             _ => Vec::new(),
         }
@@ -1023,13 +1070,13 @@ impl<P: PriceSource> App<P> {
         let at = self
             .selected
             .as_deref()
-            .and_then(|key| rows.iter().position(|row| *row == key));
+            .and_then(|key| rows.iter().position(|row| row.instrument == key));
         let next = match at {
             Some(i) => (i as i32 + step).clamp(0, last),
             None if step > 0 => 0,
             None => last,
         };
-        self.selected = Some(rows[next as usize].to_string());
+        self.selected = Some(rows[next as usize].instrument.clone());
         self.reveal_selected()
     }
 
@@ -1038,11 +1085,13 @@ impl<P: PriceSource> App<P> {
         let (Some(viewport), Some(key)) = (self.viewed, self.selected.as_deref()) else {
             return Task::none();
         };
-        let Some(index) = self.rows().iter().position(|row| *row == key) else {
+        let rows = self.rows();
+        let at = rows.iter().position(|row| row.instrument == key);
+        let (Some(at), Some(shown)) = (at, &self.table) else {
             return Task::none();
         };
         match scroll_for(
-            index,
+            holdings::place(&rows, shown, &self.open, at),
             viewport.absolute_offset().y,
             viewport.bounds().height,
         ) {
@@ -1427,14 +1476,17 @@ impl<P: PriceSource> App<P> {
                 settings::no_accounts(&self.portfolios.shown().name, skin)
             }
             (Pane::Today, Some(shown)) => today::view(shown, self.ranking, skin),
-            (Pane::Holdings(filter), Some(shown)) => holdings::view(
-                shown,
-                filter,
-                self.sort,
-                self.selected.as_deref(),
-                &self.notices,
-                skin,
-            ),
+            (Pane::Holdings(filter), Some(shown)) => {
+                let drawn = holdings::Drawn {
+                    filter,
+                    sort: self.sort,
+                    selected: self.selected.as_deref(),
+                    open: &self.open,
+                    notices: &self.notices,
+                    width: self.width,
+                };
+                holdings::view(shown, drawn, skin)
+            }
             (Pane::Accounts, Some(shown)) => accounts::view(shown, skin),
             // They are drawn above.
             (Pane::Watchlist | Pane::Insights | Pane::Chat, Some(_)) => Space::new().into(),
@@ -1793,12 +1845,10 @@ fn held_accounts<P: PriceSource>(engine: &Engine<P>) -> Vec<Held> {
         .collect()
 }
 
-/// Where the table of holdings has to scroll to so that the row at `index` is
-/// in view, given where it is scrolled to now and how much of it shows.
-/// `None` when the row is in view already.
-fn scroll_for(index: usize, offset: f32, height: f32) -> Option<f32> {
-    let top = index as f32 * holdings::ROW;
-    let bottom = top + holdings::ROW;
+/// Where the table of holdings has to scroll to so that the row between these
+/// two edges is in view, given where it is scrolled to now and how much of it
+/// shows. `None` when the row is in view already.
+fn scroll_for((top, bottom): (f32, f32), offset: f32, height: f32) -> Option<f32> {
     if top < offset {
         Some(top)
     } else if bottom > offset + height {
@@ -2411,6 +2461,10 @@ mod tests {
 
     #[test]
     fn the_table_scrolls_only_as_far_as_the_chosen_row_needs() {
+        let scroll_for = |row: usize, offset: f32, height: f32| {
+            let top = row as f32 * 30.0;
+            super::scroll_for((top, top + 30.0), offset, height)
+        };
         // Ten rows of 30 points show in 300 points, from the top.
         assert_eq!(scroll_for(0, 0.0, 300.0), None);
         assert_eq!(scroll_for(9, 0.0, 300.0), None);

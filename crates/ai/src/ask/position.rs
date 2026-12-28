@@ -6,14 +6,12 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use std::fmt::Write;
 use stocrates_core::dates;
-use stocrates_core::lots::{Held, Lot};
-use stocrates_core::model::{CASH, HoldingRow, Kind, Table, Trade};
-use time::{Date, Duration};
+use stocrates_core::lots::{Held, Lot, Term};
+use stocrates_core::model::{AccountRow, CASH, HoldingRow, Kind, Table, Trade};
+use time::Date;
 
 /// The most lots that are listed one by one.
 const MOST: usize = 60;
-/// How long shares are held before a gain counts as long-term.
-const LONG_TERM: Duration = Duration::days(365);
 
 /// What a position is told from.
 pub struct Position<'a> {
@@ -67,16 +65,15 @@ fn day(date: Date) -> String {
 /// The accounts of a portfolio by the name an AI knows them by: a number, the
 /// broker and the kind, and no digit of the account's own number.
 fn names(table: &Table, all: &[Held]) -> Vec<(String, String)> {
-    let of = |(at, key): (usize, &String)| {
-        let held = all.iter().find(|h| h.account == *key);
-        let broker = held.map_or("", |h| h.broker.title());
-        let kind = held
-            .and_then(|h| h.kind)
-            .map_or("kind not known", |k| k.title());
-        (key.clone(), format!("{} {broker}, {kind}", at + 1))
+    let of = |(at, account): (usize, &AccountRow)| {
+        let kind = match all.iter().find(|h| h.account == account.key) {
+            Some(held) => held.kind.map_or("kind not known", |k| k.title()),
+            None => "holds nothing",
+        };
+        let broker = account.broker.title();
+        (account.key.clone(), format!("{} {broker}, {kind}", at + 1))
     };
-    let keys = table.accounts.iter().map(|a| &a.key);
-    keys.enumerate().map(of).collect()
+    table.accounts.iter().enumerate().map(of).collect()
 }
 
 fn name_of<'n>(names: &'n [(String, String)], account: &str) -> &'n str {
@@ -203,7 +200,13 @@ impl Position<'_> {
             .iter()
             .flat_map(|h| h.lots.iter().map(|lot| (h.account.as_str(), lot)))
             .collect();
-        if lots.iter().all(|(_, lot)| lot.bought.is_none()) {
+        if mine.iter().any(|h| h.unsure) {
+            said.push_str(
+                "\nIn one account the trades in the broker's file do not add up to the shares it \
+                 holds, so its lots are not known.\n",
+            );
+        }
+        if lots.is_empty() {
             let known = mine.iter().any(|h| h.cost.is_some());
             said.push_str(if known {
                 "\nThe broker's file gives the cost of the whole position and not its lots.\n"
@@ -217,33 +220,45 @@ impl Position<'_> {
             return;
         }
         // The dearest first: these are the ones that a sale at a loss takes.
-        lots.sort_by_key(|(_, lot)| (std::cmp::Reverse(lot.price), lot.bought));
+        lots.sort_by_key(|(_, lot)| (std::cmp::Reverse(lot.each()), lot.bought));
+        said.push_str(
+            "\nIts lots, the dearest first. \"payout\" marks shares that a payout bought, and \
+             \"wash sale\" shares whose cost has the loss of such a sale in it.\n",
+        );
         said.push_str(if self.amounts {
-            "\nIts lots, the dearest first. \"payout\" marks shares that a payout bought.\naccount | \
-             bought | shares | cost of one | gain | gain in dollars | term\n"
+            "account | bought | shares | cost of one | gain | gain in dollars | term\n"
         } else {
-            "\nIts lots, the dearest first. \"payout\" marks shares that a payout bought.\naccount | \
-             bought | part of the position | gain | term\n"
+            "account | bought | part of the position | gain | term\n"
         });
         for (account, lot) in lots.iter().take(MOST) {
             let name = name_of(names, account);
-            let mut bought = lot.bought.map_or("before the file begins".to_string(), day);
+            let mut bought = match (lot.bought, lot.before) {
+                (Some(date), _) => day(date),
+                (None, Some(date)) => format!("before {}", day(date)),
+                (None, None) => "not known".to_string(),
+            };
             if lot.reinvested {
                 bought.push_str(", payout");
             }
-            let term = match lot.bought {
-                None => "not known".to_string(),
-                Some(date) if self.today - date > LONG_TERM => "long".to_string(),
-                Some(date) => format!("short until {}", day(date + LONG_TERM + Duration::DAY)),
+            if lot.average {
+                bought.push_str(", cost is an average");
+            }
+            if !lot.washed.is_zero() {
+                bought.push_str(", wash sale");
+            }
+            let term = match lot.term(self.today) {
+                Term::Long => "long".to_string(),
+                Term::Short(until) => format!("short until {}", day(until)),
+                Term::Unknown => "not known".to_string(),
             };
             let up = lot
-                .price
+                .each()
                 .zip(price)
                 .and_then(|(cost, price)| gain(price, cost));
             let up = up.unwrap_or("not known".to_string());
             let _ = if self.amounts {
                 let made = lot
-                    .price
+                    .each()
                     .zip(price)
                     .map(|(cost, now)| (now - cost) * lot.quantity);
                 let cost = |value: Option<Decimal>| value.map_or("not known".to_string(), dollars);
@@ -251,7 +266,7 @@ impl Position<'_> {
                     said,
                     "{name} | {bought} | {} | {} | {up} | {} | {term}",
                     shares(lot.quantity),
-                    cost(lot.price),
+                    cost(lot.each()),
                     cost(made)
                 )
             } else {
@@ -262,10 +277,53 @@ impl Position<'_> {
         if lots.len() > MOST {
             let _ = writeln!(said, "and {} more.", lots.len() - MOST);
         }
-        said.push_str(
-            "They are worked out from the purchases in the broker's file. After a sale the oldest \
-             shares are taken to have gone, so check a lot at the broker before a sale names it.\n",
-        );
+        for held in mine {
+            let Some(more) = held.added_to_cost() else {
+                continue;
+            };
+            let name = name_of(names, &held.account);
+            let _ = if self.amounts {
+                let way = if more.is_sign_negative() {
+                    "less"
+                } else {
+                    "more"
+                };
+                writeln!(
+                    said,
+                    "In {name} the broker's cost is {} {way} than these lots cost.",
+                    dollars(more.abs())
+                )
+            } else {
+                writeln!(
+                    said,
+                    "In {name} the broker's cost is not what these lots cost."
+                )
+            };
+            said.push_str(
+                "The broker may have sold other lots than the oldest. Its own list of lots is the one \
+                 to go by there.\n",
+            );
+        }
+        let with_lots = || mine.iter().filter(|h| !h.lots.is_empty());
+        let own: Vec<String> = with_lots()
+            .filter_map(|h| {
+                let name = name_of(names, &h.account);
+                Some(format!("{name} as of {}", day(h.listed?)))
+            })
+            .collect();
+        let others = if own.is_empty() { "They" } else { "The others" };
+        if !own.is_empty() {
+            let own = own.join(", ");
+            let _ = writeln!(said, "The lots are the broker's own list for {own}.");
+        }
+        if with_lots().any(|h| h.listed.is_none()) {
+            let _ = writeln!(
+                said,
+                "{others} are worked out from the purchases in the broker's file. After a sale the \
+                 oldest shares are taken to have gone, so check such a lot at the broker before a \
+                 sale names it."
+            );
+        }
     }
 
     fn lately(&self, said: &mut String, names: &[(String, String)]) {

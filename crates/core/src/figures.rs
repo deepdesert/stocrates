@@ -474,6 +474,8 @@ pub fn table_with(
                     valued_from_file: h.from_file,
                     stand_in,
                     price_from: s.and_then(|s| s.from),
+                    cost: None,
+                    shares: None,
                 },
                 weight,
                 today: today.unwrap_or(0.0),
@@ -699,6 +701,8 @@ mod tests {
                     key,
                     source: source.clone(),
                     guess: None,
+                    covered: None,
+                    listed: None,
                 })
                 .collect(),
             instruments: positions
@@ -711,6 +715,7 @@ mod tests {
             positions,
             left_out: Vec::new(),
             trades: Vec::new(),
+            lots: Vec::new(),
             with_costs: true,
         }
     }

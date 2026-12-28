@@ -34,23 +34,13 @@ impl Failure {
     pub fn import_unrecognised_file(detail: impl Into<String>) -> Self {
         Self::new(
             "import.unrecognised_file",
-            "This file is not a Schwab positions download, a Vanguard OfxDownload.csv \
-             or an Empower Quicken download.",
+            "This file is not one that Schwab, Vanguard or Empower gives for holdings or \
+             trades.",
             Some(
-                "The app reads a positions CSV downloaded from Schwab, the file \
-                 OfxDownload.csv downloaded from Vanguard, and the Quicken file (.qfx) \
+                "The app reads the positions and the transaction history that Schwab exports \
+                 as CSV, the file OfxDownload.csv from Vanguard, and the Quicken file (.qfx) \
                  that Empower gives under Transaction history.",
             ),
-        )
-        .about(detail)
-    }
-
-    /// Two of the files given in one import are from the same broker.
-    pub fn import_two_files_one_broker(detail: impl Into<String>) -> Self {
-        Self::new(
-            "import.two_files_one_broker",
-            "Two of these files are from the same broker.",
-            Some("Import one file for each broker."),
         )
         .about(detail)
     }

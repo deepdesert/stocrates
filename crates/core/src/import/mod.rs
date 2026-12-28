@@ -1,11 +1,16 @@
-//! Import: a broker's positions file becomes a dated snapshot of that broker's
-//! holdings. An import asks the investor nothing and reads no file but the
-//! ones it is given.
+//! Import: brokers' files become a dated snapshot of each broker's holdings. An
+//! import takes any number of files, asks the investor nothing about them, and
+//! reads no file but the ones it is given.
 
 pub mod empower;
+pub mod join;
 pub mod resolve;
 pub mod schwab;
+pub mod schwab_history;
 pub mod vanguard;
+pub mod vanguard_lots;
+
+pub use join::{Read, read_files};
 
 use crate::failure::Failure;
 use crate::model::{AccountType, Broker, Snapshot, TradeKind};
@@ -56,6 +61,8 @@ pub struct FileRows {
     pub as_of: Option<Date>,
     pub rows: Vec<Row>,
     pub trades: Vec<TradeRow>,
+    /// The first day in the file's list of trades, when it has one.
+    pub trades_from: Option<Date>,
     /// The kind of each account that the file gives away, by its identity.
     pub types: Vec<(String, AccountType)>,
 }
@@ -80,7 +87,13 @@ pub struct InputFile {
     pub sha256: String,
     /// The file's modified date, for a layout that carries no date.
     pub modified: Date,
+    /// The moment it was written, in seconds since 1970. It tells two files of
+    /// one day apart.
+    pub written: i64,
 }
+
+/// A broker's file is far smaller than this. Anything larger was not meant.
+const LARGEST: u64 = 50_000_000;
 
 impl InputFile {
     /// Reads a file from disk. `modified_in` turns the file's modified time
@@ -93,12 +106,21 @@ impl InputFile {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let bytes = std::fs::read(path)
-            .map_err(|e| Failure::import_unreadable_file(format!("{file_name}: {e}")))?;
-        let modified = std::fs::metadata(path)
-            .and_then(|m| m.modified())
-            .map_err(|e| Failure::import_unreadable_file(format!("{file_name}: {e}")))?;
-        Ok(Self::from_bytes(file_name, &bytes, modified_in(modified)))
+        let unreadable =
+            |e: std::io::Error| Failure::import_unreadable_file(format!("{file_name}: {e}"));
+        let about = std::fs::metadata(path).map_err(unreadable)?;
+        if about.len() > LARGEST {
+            return Err(Failure::import_unrecognised_file(file_name));
+        }
+        let bytes = std::fs::read(path).map_err(unreadable)?;
+        let modified = about.modified().map_err(unreadable)?;
+        let written = modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs() as i64);
+        Ok(Self {
+            written,
+            ..Self::from_bytes(file_name, &bytes, modified_in(modified))
+        })
     }
 
     pub fn from_bytes(file_name: impl Into<String>, bytes: &[u8], modified: Date) -> Self {
@@ -114,39 +136,23 @@ impl InputFile {
             text,
             sha256,
             modified,
+            written: modified.midnight().assume_utc().unix_timestamp(),
         }
     }
 }
 
-/// Offers each file to the readers, and turns the rows of each into one
-/// snapshot per broker. Nothing is written.
-pub fn read_files(files: &[InputFile]) -> Result<Vec<Snapshot>, Failure> {
+/// Offers a file to the readers of holdings.
+fn read_holdings(file: &InputFile) -> Result<FileRows, Failure> {
     let readers: [&dyn HoldingsImporter; 3] = [
         &schwab::SchwabPositions,
         &vanguard::VanguardOfxDownload,
         &empower::EmpowerQuicken,
     ];
-    let mut seen: Vec<(Broker, &str)> = Vec::new();
-    let mut snapshots = Vec::new();
-    for file in files {
-        let matching: Vec<&&dyn HoldingsImporter> = readers
-            .iter()
-            .filter(|r| r.recognises(&file.text))
-            .collect();
-        let [reader] = matching.as_slice() else {
-            return Err(Failure::import_unrecognised_file(file.file_name.clone()));
-        };
-        let rows = reader.read(&file.text, &file.file_name)?;
-        if let Some((_, earlier)) = seen.iter().find(|(broker, _)| *broker == rows.broker) {
-            return Err(Failure::import_two_files_one_broker(format!(
-                "{earlier} and {}",
-                file.file_name
-            )));
-        }
-        seen.push((rows.broker, &file.file_name));
-        snapshots.push(resolve::snapshot(&rows, file));
-    }
-    Ok(snapshots)
+    let mut knows = readers.iter().filter(|r| r.recognises(&file.text));
+    let (Some(reader), None) = (knows.next(), knows.next()) else {
+        return Err(Failure::import_unrecognised_file(file.file_name.clone()));
+    };
+    reader.read(&file.text, &file.file_name)
 }
 
 /// Writes a broker's snapshot under `snapshots/<broker>/`.

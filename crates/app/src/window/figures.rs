@@ -203,14 +203,19 @@ pub fn as_text(t: &Table, which: Which, ranking: Ranking, notices: &[Notice]) ->
         // The watchlist has its own text.
         Which::Watchlist => {}
         Which::Holdings => {
-            out.push_str("Symbol\tName\tKind\tValue\tWeight\tToday\tToday $\t5 days\t20 days\tDown days\tNotes\n");
+            out.push_str("Symbol\tName\tKind\tShares\tValue\tAvg cost\tCost basis\tGain\tGain $\tWeight\tToday\tToday $\t5 days\t20 days\tDown days\tNotes\n");
             for h in &t.holdings {
                 out.push_str(&format!(
-                    "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                    "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
                     symbol_shown(&h.instrument),
                     h.name,
                     h.kind.map(|k| k.title()).unwrap_or(""),
+                    h.shares.map(super::lots::shares).unwrap_or_default(),
                     money(h.value),
+                    h.average().map(money).unwrap_or_default(),
+                    h.cost.map(money).unwrap_or_default(),
+                    pct(h.gain_pct()),
+                    h.gain().map(signed_money).unwrap_or_default(),
                     share(h.weight),
                     pct(h.today_change),
                     h.today_change_value.map(signed_money).unwrap_or_default(),
@@ -288,6 +293,8 @@ mod tests {
             valued_from_file: false,
             stand_in: None,
             price_from: None,
+            cost: None,
+            shares: None,
         }
     }
 
@@ -376,23 +383,25 @@ mod tests {
 
     #[test]
     fn a_table_as_text_has_tabs_between_its_cells() {
-        let t = table_of(vec![
-            holding("AAA", dec!(12320.5)),
-            holding("BBB", dec!(999)),
-        ]);
+        let paid = HoldingRow {
+            cost: Some(dec!(12000)),
+            shares: Some(dec!(1500)),
+            ..holding("AAA", dec!(12320.5))
+        };
+        let t = table_of(vec![paid, holding("BBB", dec!(999))]);
         let text = as_text(&t, Which::Holdings, Ranking::Added, &[]);
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(
             lines[0],
-            "Symbol\tName\tKind\tValue\tWeight\tToday\tToday $\t5 days\t20 days\tDown days\tNotes"
+            "Symbol\tName\tKind\tShares\tValue\tAvg cost\tCost basis\tGain\tGain $\tWeight\tToday\tToday $\t5 days\t20 days\tDown days\tNotes"
         );
         assert_eq!(
             lines[1],
-            "AAA\tAAA NAME\tStock\t$12,320.50\t50.00%\t\u{2212}0.50%\t\u{2212}$6.43\t\u{2212}2.44%\t\t3\t"
+            "AAA\tAAA NAME\tStock\t1,500\t$12,320.50\t$8.00\t$12,000.00\t+2.67%\t+$320.50\t50.00%\t\u{2212}0.50%\t\u{2212}$6.43\t\u{2212}2.44%\t\t3\t"
         );
         assert_eq!(lines.len(), 3);
         // Every line has the same number of cells.
-        assert!(lines.iter().all(|l| l.split('\t').count() == 11));
+        assert!(lines.iter().all(|l| l.split('\t').count() == 16));
 
         let text = as_text(&t, Which::Accounts, Ranking::Added, &[]);
         assert_eq!(

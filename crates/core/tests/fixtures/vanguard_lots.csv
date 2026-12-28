@@ -1,0 +1,12 @@
+﻿"Generated 01/02/26 09:50PM, ET"
+
+"1. A note about these figures, with a comma in it."
+"2. Another note."
+
+"Account","Symbol/Cusip","Name","Position type","Cost basis method","Date acquired","Covered/Noncovered","Quantity","Cost per share","Total cost","Proceeds","Market value","Short-term gain/loss","Long-term gain/loss","Total gain/loss","Percent gain loss","As of"
+"11112222","SAMPLEA","SAMPLE FUND A","Long","Highest in, first out (HIFO)","3/4/2024","Covered","60.0000","20.00","1200.00"," - ","1530.00"," - "," - "," - "," - ","12/31/2025 04:00 PM, ET"
+"11112222","SAMPLEA","SAMPLE FUND A","Long","Highest in, first out (HIFO)","11/20/2025","Covered","39.0000","29.00","1131.00"," - ","994.50"," - "," - "," - "," - ","12/31/2025 04:00 PM, ET"
+"11112222","SAMPLEA","SAMPLE FUND A","Long","Highest in, first out (HIFO)","1/2/2026","Covered","1.0000","25.50","25.50"," - ","25.50"," - "," - "," - "," - ","12/31/2025 04:00 PM, ET"
+"11112222","SAMPLEB","SAMPLE FUND B","Long","First in, first out (FIFO)","5/6/2024","Covered","12.1250","32.99","400.00"," - ","309.19"," - "," - "," - "," - ","12/31/2025 04:00 PM, ET"
+"33334444","SAMPLEA","SAMPLE FUND A","Long","First in, first out (FIFO)","5/6/2024","Covered","2.5000","24.00","60.00"," - ","63.75"," - "," - "," - "," - ","12/31/2025 04:00 PM, ET"
+"99998888","SAMPLEC","SAMPLE FUND C","Long","First in, first out (FIFO)","5/6/2024","Covered","5.0000","10.00","50.00"," - ","127.50"," - "," - "," - "," - ","12/31/2025 04:00 PM, ET"

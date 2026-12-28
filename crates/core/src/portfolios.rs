@@ -261,6 +261,12 @@ pub fn holdings_of(snapshots: &[Snapshot], portfolios: &Portfolios, id: &str) ->
                 .filter(|t| held(&t.account))
                 .cloned()
                 .collect();
+            let lots = snapshot
+                .lots
+                .iter()
+                .filter(|l| held(&l.account))
+                .cloned()
+                .collect();
             Some(Snapshot {
                 format_version: snapshot.format_version,
                 id: snapshot.id.clone(),
@@ -271,6 +277,7 @@ pub fn holdings_of(snapshots: &[Snapshot], portfolios: &Portfolios, id: &str) ->
                 instruments,
                 left_out,
                 trades,
+                lots,
                 with_costs: snapshot.with_costs,
             })
         })

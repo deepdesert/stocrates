@@ -7,6 +7,7 @@ use iced_test::core::{Point, Settings as Look};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use stocrates::window::ai::{self, Who};
+use stocrates::window::holdings::Filter;
 use stocrates::window::settings::Section;
 use stocrates::window::{App, Message, Pane, chat, insights, skills, sources};
 use stocrates_ai::chat::{Said as Heard, Step};
@@ -14,6 +15,7 @@ use stocrates_ai::insights::{Came, Insights};
 use stocrates_ai::usage::{Limit, Usage};
 use stocrates_ai::{Login, Look as Said, Provider};
 use stocrates_core::market::sample::{SampleMarket, SamplePerps};
+use stocrates_core::model::AccountType;
 use stocrates_core::prices::replay::ReplayPrices;
 use stocrates_core::{DataSource, Engine, Paths, Settings};
 use time::{Date, Duration, OffsetDateTime, macros::date};
@@ -66,6 +68,129 @@ fn app_with(folder: &Path, files: &[&str]) -> App<ReplayPrices> {
     let (market, perps) = (SampleMarket::default(), SamplePerps::default());
     let (app, _) = App::boot(Arc::new(engine), Arc::new(market), Arc::new(perps), a_day);
     app
+}
+
+const HISTORY: &str = "Sample_Account_Two_XXX456_Transactions_20260102-132315.csv";
+
+/// Presses the triangle in front of a holding.
+fn turn(app: &mut App<ReplayPrices>, symbol: &str) {
+    let found = view(app, 1280.0).find(symbol).unwrap();
+    let bounds = found.visible_bounds().unwrap();
+    press_at(app, bounds.x - 8.0, bounds.center_y());
+}
+
+#[test]
+fn the_triangle_in_front_of_a_holding_shows_its_lots_and_puts_them_away() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = app_with(root.path(), &["schwab_positions.csv", HISTORY]);
+    let _ = app.update(Message::Show(Pane::Holdings(Filter::All)));
+    // The columns of what was paid are there.
+    assert!(shows(&app, "Avg cost") && shows(&app, "$1,000.00"));
+    assert!(shows(&app, "Cost basis") && shows(&app, "$3,000.00"));
+    assert!(!shows(&app, "22 Dec 2025"));
+    turn(&mut app, "SAMPLED");
+    for words in [
+        "22 Dec 2025",
+        "3 shares",
+        "Wash sale",
+        "Long-term from 23 Dec 2026",
+        "Includes $300.00 of losses from wash sales: sold at a loss and bought again within 30 \
+         days.",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    // In an IRA no loss is added, and the broker's cost has it nevertheless.
+    let ira = Message::SetType("schwab-456".to_string(), AccountType::RothIra);
+    let _ = app.update(ira);
+    assert!(!shows(&app, "Wash sale") && !shows(&app, "Long-term from 23 Dec 2026"));
+    let differs = "Schwab's cost is $300.00 more than these lots cost. It may have sold other lots \
+                   than the oldest.";
+    assert!(shows(&app, "$900.00") && shows(&app, differs));
+    let taxable = Message::SetType("schwab-456".to_string(), AccountType::Taxable);
+    let _ = app.update(taxable);
+    turn(&mut app, "SAMPLED");
+    assert!(!shows(&app, "22 Dec 2025"));
+    // The foot of the table adds up what is known. SAMPLEA is held in two
+    // accounts, and one of them does not know what it paid.
+    for words in ["Total", "Cost known for 94%", "$12,704.50"] {
+        assert!(shows(&app, words), "{words}");
+    }
+    // A holding of two accounts shows both. The chosen one opens and closes with
+    // the arrow keys as well.
+    let _ = app.update(Message::Select(Some("SAMPLEA".to_string())));
+    let _ = app.update(Message::TurnChosen(true));
+    assert!(shows(&app, "Before 4 Jan 2022"));
+    let _ = app.update(Message::TurnChosen(false));
+    assert!(!shows(&app, "Before 4 Jan 2022"));
+    // In a narrow window three columns make room.
+    assert!(shows(&app, "20 days"));
+    let _ = app.update(Message::Select(None));
+    let _ = app.update(Message::Sized(1060.0));
+    for gone in ["5 days", "20 days", "Down"] {
+        assert!(!shows(&app, gone), "{gone}");
+    }
+    assert!(shows(&app, "Avg cost") && shows(&app, "Total gain"));
+    // The day's change and the gain since everything was bought stand side by
+    // side for the whole, each broker and each account.
+    let _ = app.update(Message::Show(Pane::Today));
+    let covers = "Total gains are those of the 94% of your holdings whose cost is known.";
+    assert!(shows(&app, "Total gain") && shows(&app, covers));
+    let _ = app.update(Message::Show(Pane::Accounts));
+    assert!(shows(&app, "Total gain"));
+}
+
+#[test]
+fn the_sheet_says_what_became_of_each_file_and_saves_only_what_can_be_used() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = app(root.path());
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures");
+    let engine = |folder: &Path| {
+        Engine::new(
+            Paths::under(folder),
+            ReplayPrices::new(fixtures.join("prices")),
+            Settings::default(),
+            a_day(),
+            std::time::Duration::ZERO,
+        )
+    };
+    let checked = |app: &mut App<ReplayPrices>, names: &[&str]| {
+        let files: Vec<PathBuf> = names.iter().map(|name| fixtures.join(name)).collect();
+        for file in &files {
+            let _ = app.update(Message::FileDropped(file.clone()));
+        }
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let report = runtime.block_on(engine(root.path()).import_files(&files, false, None));
+        let _ = app.update(Message::ImportChecked(report));
+    };
+    let saves = |app: &App<ReplayPrices>| {
+        let mut sheet = view(app, 1280.0);
+        let _ = sheet.click("Save").unwrap();
+        sheet
+            .into_messages()
+            .any(|m| matches!(m, Message::SaveImport))
+    };
+    // A history alone has no holdings to go to.
+    checked(&mut app, &[HISTORY]);
+    let nobody = "Not used. Nothing is known of Schwab \u{2026}456. Import its positions as well.";
+    assert!(shows(&app, nobody));
+    assert!(!saves(&app));
+    // With the holdings it is used, whatever else is there.
+    checked(
+        &mut app,
+        &[HISTORY, "schwab_positions.csv", "unrecognised.csv"],
+    );
+    for words in [
+        "Schwab \u{2026}456: 6 trades since 4 Jan 2022",
+        "Schwab: what 2 accounts held on 2 Jan, 6 positions",
+        "Not used. It is not a file that Stocrates knows from a broker.",
+    ] {
+        assert!(shows(&app, words), "{words}");
+    }
+    assert!(saves(&app));
+    // Vanguard's own list of lots goes with what is held there.
+    checked(&mut app, &["vanguard_lots.csv", "vanguard_ofxdownload.csv"]);
+    assert!(shows(&app, "Vanguard: its own list of 5 lots on 2 Jan"));
+    assert!(saves(&app));
 }
 
 /// Has a program say who is signed in outside the app.

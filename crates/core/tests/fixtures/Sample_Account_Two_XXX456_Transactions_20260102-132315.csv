@@ -1,0 +1,8 @@
+"Date","Action","Symbol","Description","Quantity","Price","Fees & Comm","Amount"
+"12/22/2025","Buy","SAMPLED","SAMPLE D COMPANY","3","$900.00","","-$2,700.00"
+"12/22/2025","Sell","SAMPLED","SAMPLE D COMPANY","3","$900.00","","$2,700.00"
+"12/01/2025","Buy","SAMPLED","SAMPLE D COMPANY","3","$1,000.00","","-$3,000.00"
+"01/10/2025","Buy","SAMPLEB","SAMPLE B FUND","5","$40.00","","-$200.00"
+"09/05/2023","Internal Transfer","SAMPLEA","OLD BROKER TO NEW TRANSFER","100","","",""
+"09/05/2023","Journaled Shares","SAMPLEA","OLD TRAN - TRANSFER OF SECURITY","-100","","",""
+"01/04/2022","Qualified Dividend","SAMPLEB","SAMPLE B FUND","","","","$3.00"

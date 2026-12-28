@@ -35,7 +35,7 @@ struct Columns {
     cost: Option<usize>,
 }
 
-fn find(header: &[String], names: &[&str]) -> Option<usize> {
+pub(super) fn find(header: &[String], names: &[&str]) -> Option<usize> {
     header.iter().position(|cell| names.contains(&cell.trim()))
 }
 
@@ -50,7 +50,7 @@ fn columns(header: &[String]) -> Option<Columns> {
     })
 }
 
-fn records(text: &str) -> Vec<Vec<String>> {
+pub(super) fn records(text: &str) -> Vec<Vec<String>> {
     csv::ReaderBuilder::new()
         .has_headers(false)
         .flexible(true)
@@ -64,13 +64,12 @@ fn records(text: &str) -> Vec<Vec<String>> {
 /// The date in a first line such as
 /// `Positions for All-Accounts as of 01:23 PM ET, 01/02/2026`.
 fn export_date(first_line: &str) -> Option<Date> {
-    let date = first_line
-        .rsplit(',')
-        .next()?
-        .trim()
-        .trim_matches('"')
-        .trim();
-    let mut parts = date.split('/');
+    date_in(first_line.rsplit(',').next()?)
+}
+
+/// A date such as `01/02/2026`.
+pub(super) fn date_in(cell: &str) -> Option<Date> {
+    let mut parts = cell.trim().trim_matches('"').trim().split('/');
     let month: u8 = parts.next()?.trim().parse().ok()?;
     let day: u8 = parts.next()?.trim().parse().ok()?;
     let year: i32 = parts.next()?.trim().parse().ok()?;
@@ -86,7 +85,7 @@ fn account_digits(line: &str) -> Option<String> {
 
 /// The kind of account that a line such as `Roth_Contributory_IRA ...123` names.
 /// The investor can give an account a name of their own, which says nothing.
-fn type_of(line: &str) -> Option<AccountType> {
+pub(super) fn type_of(line: &str) -> Option<AccountType> {
     let line = line.to_lowercase().replace('_', " ");
     let has = |words: &[&str]| words.iter().any(|word| line.contains(word));
     if has(&["roth"]) {
@@ -211,6 +210,7 @@ impl HoldingsImporter for SchwabPositions {
             as_of,
             rows,
             trades: Vec::new(),
+            trades_from: None,
             types,
         })
     }

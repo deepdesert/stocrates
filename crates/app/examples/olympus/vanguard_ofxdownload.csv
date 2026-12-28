@@ -3,3 +3,10 @@ Account Number,Investment Name,Symbol,Shares,Share Price,Total Value,
 70047099,ATLAS GLOBAL BOND ETF,ATLS,240,74.15,17796.00,
 
 
+
+Account Number,Trade Date,Settlement Date,Transaction Type,Transaction Description,Investment Name,Symbol,Shares,Share Price,Principal Amount,Commissions and Fees,Net Amount,Accrued Interest,Account Type,
+70047099,06/30/2026,06/30/2026,Reinvestment,Dividend Reinvestment,OLYMPUS 500 INDEX ETF,OLYM,0.5,402,-201,0,-201,0,CASH,
+70047099,02/17/2026,02/17/2026,Buy,Buy,OLYMPUS 500 INDEX ETF,OLYM,27.5,389.6,-10714,0,-10714,0,CASH,
+70047099,01/12/2026,01/12/2026,Buy,Buy,ATLAS GLOBAL BOND ETF,ATLS,240,72.9,-17496,0,-17496,0,CASH,
+70047099,09/15/2025,09/15/2025,Buy,Buy,OLYMPUS 500 INDEX ETF,OLYM,60,371.2,-22272,0,-22272,0,CASH,
+

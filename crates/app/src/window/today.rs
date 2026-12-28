@@ -5,19 +5,20 @@
 use super::figures::{account_label, display_name, symbol_shown, with_menu};
 use super::format::{count, money, points, short_date, signed_money, signed_pct};
 use super::skin::{
-    FIGURE, MEDIUM, STRONG, Skin, TEXT, change_bar, figure, fit, group, head, scroll, separator,
-    small, title,
+    FIGURE, MEDIUM, STRONG, Skin, TEXT, change_bar, figure, figures, fit, group, head, scroll,
+    separator, small, title,
 };
 use super::{Message, Ranking, Shown};
 use iced::widget::{Space, column, container, row, text};
 use iced::{Bottom, Center, Element, Fill, FillPortion, Padding, Right};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
+use stocrates_core::lots::{Gained, gained};
 use stocrates_core::model::{AccountRow, Broker, HoldingRow, Table};
 
 pub fn view<'a>(shown: &'a Shown, ranking: Ranking, skin: Skin) -> Element<'a, Message> {
     let t = &shown.table;
-    let mut pane = column![summary(t, skin)].spacing(14).padding(Padding {
+    let mut pane = column![summary(shown, skin)].spacing(14).padding(Padding {
         top: 6.0,
         right: 20.0,
         bottom: 16.0,
@@ -31,7 +32,7 @@ pub fn view<'a>(shown: &'a Shown, ranking: Ranking, skin: Skin) -> Element<'a, M
                 scroll(
                     column![
                         group(movers(t, ranking, skin), skin).width(Fill),
-                        group(accounts_today(t, skin), skin).width(Fill),
+                        group(accounts_today(shown, skin), skin).width(Fill),
                     ]
                     .spacing(14),
                     skin
@@ -50,21 +51,45 @@ pub fn view<'a>(shown: &'a Shown, ranking: Ranking, skin: Skin) -> Element<'a, M
 }
 
 /// The strip at the top: the whole portfolio, then each broker.
-fn summary(t: &Table, skin: Skin) -> Element<'_, Message> {
-    let mut strip = row![container(whole(t, skin)).width(Fill)]
+fn summary(shown: &Shown, skin: Skin) -> Element<'_, Message> {
+    let t = &shown.table;
+    let all = gained(t, shown.held.iter());
+    let mut strip = row![container(whole(t, all, skin)).width(Fill)]
         .spacing(22)
         .align_y(Center);
     for broker in Broker::ALL {
         if t.accounts.iter().any(|a| a.broker == broker) {
             strip = strip
                 .push(container(super::skin::divider(skin)).height(46))
-                .push(broker_block(t, broker, skin));
+                .push(broker_block(shown, broker, skin));
         }
     }
-    group(strip, skin).padding([14, 20]).width(Fill).into()
+    let mut lines = column![strip].spacing(8);
+    if let Some(part) = all.covers() {
+        lines = lines.push(
+            text(format!(
+                "Total gains are those of the {part}% of your holdings whose cost is known."
+            ))
+            .size(11)
+            .color(skin.ink3),
+        );
+    }
+    group(lines, skin).padding([14, 20]).width(Fill).into()
 }
 
-fn whole(t: &Table, skin: Skin) -> Element<'_, Message> {
+/// The gain since everything was bought, on one line. Without a known cost
+/// there is none.
+fn total_gain<'a>(gained: Gained, skin: Skin) -> Option<Element<'a, Message>> {
+    let (gain, pct) = (gained.gain()?, gained.gain_pct()?);
+    let words = format!("{}  {}", signed_money(gain), signed_pct(pct));
+    let line = row![
+        text("Total gain").size(12).color(skin.ink2),
+        text(words).size(12).font(FIGURE).color(skin.tone(gain)),
+    ];
+    Some(line.spacing(8).align_y(Center).into())
+}
+
+fn whole(t: &Table, all: Gained, skin: Skin) -> Element<'_, Message> {
     let accounts = count(t.accounts.len(), "account", "accounts");
     let total = money(t.total_now());
     let (Some(date), Some(pct)) = (t.newest_price_date, t.portfolio_change_pct()) else {
@@ -99,6 +124,7 @@ fn whole(t: &Table, skin: Skin) -> Element<'_, Message> {
             figure(signed_money(change), skin.tone(change)),
             figure(format!("{total} in {accounts}"), skin.ink2),
         ]
+        .push(total_gain(all, skin))
         .spacing(2),
     ]
     .spacing(18)
@@ -106,8 +132,12 @@ fn whole(t: &Table, skin: Skin) -> Element<'_, Message> {
     .into()
 }
 
-/// One broker's day: its change in percent and dollars, and its value now.
-fn broker_block<'a>(t: &Table, broker: Broker, skin: Skin) -> Element<'a, Message> {
+/// One broker's day: its change in percent and dollars, and its value now. Under
+/// it stands what was gained since everything there was bought.
+fn broker_block<'a>(shown: &Shown, broker: Broker, skin: Skin) -> Element<'a, Message> {
+    let t = &shown.table;
+    let mine = shown.held.iter().filter(|h| h.broker == broker);
+    let mine = gained(t, mine);
     let change = t.broker_change(broker);
     let mut lines = column![small(broker.title(), skin)].spacing(1);
     if let Some(pct) = t
@@ -141,7 +171,7 @@ fn broker_block<'a>(t: &Table, broker: Broker, skin: Skin) -> Element<'a, Messag
                 .color(skin.ink),
         );
     }
-    lines.into()
+    lines.push(total_gain(mine, skin)).into()
 }
 
 /// A holding in a list: its symbol, with its name underneath. Both keep to
@@ -266,8 +296,10 @@ fn movers<'a>(t: &'a Table, ranking: Ranking, skin: Skin) -> Element<'a, Message
     .into()
 }
 
-/// Each account's change today, which the brokers' own pages do not all show.
-fn accounts_today<'a>(t: &'a Table, skin: Skin) -> Element<'a, Message> {
+/// Each account's change today, which the brokers' own pages do not all show, and
+/// its gain since everything in it was bought.
+fn accounts_today(shown: &Shown, skin: Skin) -> Element<'_, Message> {
+    let t = &shown.table;
     let today = if t.so_far_today {
         "So far today"
     } else {
@@ -276,9 +308,9 @@ fn accounts_today<'a>(t: &'a Table, skin: Skin) -> Element<'a, Message> {
     let mut list = column![
         row![
             container(head("Account", skin)).width(Fill),
-            right(head(today, skin), 74.0),
-            right(head("In dollars", skin), 104.0),
-            right(head("Value now", skin), 124.0),
+            right(head(today, skin), 96.0),
+            right(head("Total gain", skin), 104.0),
+            right(head("Value now", skin), 104.0),
         ]
         .spacing(12)
         .padding([0, 16]),
@@ -290,24 +322,27 @@ fn accounts_today<'a>(t: &'a Table, skin: Skin) -> Element<'a, Message> {
             list = list.push(separator(skin));
         }
         let pct = account_pct(a);
+        let mine = gained(t, shown.held.iter().filter(|h| h.account == a.key));
         list = list.push(
             row![
                 container(text(account_label(a)).size(13).font(MEDIUM).color(skin.ink)).width(Fill),
                 right(
-                    figure(
-                        pct.map(signed_pct).unwrap_or_default(),
-                        skin.tone(pct.unwrap_or_default())
+                    figures(
+                        pct.map(signed_pct),
+                        Some(signed_money(a.today_change_value)),
+                        skin.tone(a.today_change_value)
                     ),
-                    74.0
+                    96.0
                 ),
                 right(
-                    figure(
-                        signed_money(a.today_change_value),
-                        skin.tone(a.today_change_value)
+                    figures(
+                        mine.gain_pct().map(signed_pct),
+                        mine.gain().map(signed_money),
+                        skin.tone(mine.gain().unwrap_or_default())
                     ),
                     104.0
                 ),
-                right(figure(money(a.total_now), skin.ink2), 124.0),
+                right(figure(money(a.total_now), skin.ink2), 104.0),
             ]
             .spacing(12)
             .padding([0, 16])

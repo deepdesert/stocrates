@@ -6,13 +6,16 @@ use crate::failure::{Failure, Notice};
 use crate::figures;
 use crate::import::{self, InputFile};
 use crate::lots;
-use crate::model::{Broker, ImportReport, Snapshot, Table, has_ticker};
+use crate::model::{
+    Broker, FileNote, Found, ImportReport, Kind, Snapshot, Table, Unused, has_ticker,
+};
 use crate::paths::Paths;
 use crate::portfolios::{self, LAST_LOOK_VERSION, PortfolioTable, Portfolios, SavedLook};
 use crate::prices::{self, Download, PriceFailure, PriceSource};
 use crate::settings::Settings;
 use crate::sources::Sources;
 use crate::stand_ins::StandIns;
+use rust_decimal::Decimal;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -269,9 +272,9 @@ impl<P: PriceSource> Engine<P> {
             .collect()
     }
 
-    /// Reads holdings files. With `save` it writes one snapshot for each broker
-    /// whose file was given, which replaces that broker's holdings and leaves
-    /// the other broker's as they were. Without it, nothing is written.
+    /// Reads any number of brokers' files. With `save` it writes one snapshot for
+    /// each broker whose files were given, which replaces that broker's holdings
+    /// and leaves the others' as they were. Without it, nothing is written.
     pub async fn import_files(
         &self,
         files: &[PathBuf],
@@ -298,12 +301,22 @@ impl<P: PriceSource> Engine<P> {
         let started = Instant::now();
         report(0, 0);
         let mut inputs = Vec::with_capacity(files.len());
+        // One file that cannot be opened does not stop the others.
+        let mut unopened: Vec<(usize, FileNote)> = Vec::new();
         for (i, path) in files.iter().enumerate() {
             match InputFile::open(path, dates::new_york_date_of) {
                 Ok(input) => inputs.push(input),
                 Err(failure) => {
                     self.log(IMPORT_STEPS[0], i, started, Some(&failure));
-                    return Err(failure);
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    let note = FileNote {
+                        file_name: name.into_owned(),
+                        found: Found::Unused(Unused::Unopened),
+                    };
+                    unopened.push((i, note));
+                    if unopened.len() == files.len() {
+                        return Err(failure);
+                    }
                 }
             }
             report(0, i + 1);
@@ -312,8 +325,15 @@ impl<P: PriceSource> Engine<P> {
 
         let started = Instant::now();
         report(1, 0);
-        let snapshots = match import::read_files(&inputs) {
-            Ok(snapshots) => snapshots,
+        let saved: Vec<Snapshot> = Broker::ALL
+            .into_iter()
+            .filter_map(|broker| import::newest_snapshot(&self.paths, broker).ok()?)
+            .collect();
+        let import::Read {
+            snapshots,
+            files: mut notes,
+        } = match import::read_files(&inputs, &saved) {
+            Ok(read) => read,
             Err(failure) => {
                 self.log(IMPORT_STEPS[1], 0, started, Some(&failure));
                 return Err(failure);
@@ -336,8 +356,12 @@ impl<P: PriceSource> Engine<P> {
             }
             self.log(IMPORT_STEPS[2], snapshots.len(), started, None);
         }
+        for (at, note) in unopened {
+            notes.insert(at, note);
+        }
         Ok(ImportReport {
             snapshots,
+            files: notes,
             saved: save,
         })
     }
@@ -529,16 +553,32 @@ impl<P: PriceSource> Engine<P> {
         portfolios
             .portfolios
             .iter()
-            .map(|portfolio| PortfolioTable {
-                portfolio: portfolio.clone(),
-                table: figures::table_with(
+            .map(|portfolio| {
+                let mut table = figures::table_with(
                     &portfolios::holdings_of(snapshots, &portfolios, &portfolio.id),
                     prices,
                     &stand_ins.stand_ins,
                     today,
                     &self.settings,
                     looked_at,
-                ),
+                );
+                let held = lots::held(snapshots, &portfolios, &portfolio.id);
+                let costs = lots::costs(&held);
+                // A money market fund is worth what was paid for it, like cash.
+                let kept_as_cash = |kind| matches!(kind, Some(Kind::Cash | Kind::MoneyMarket));
+                for row in &mut table.holdings {
+                    if kept_as_cash(row.kind) {
+                        continue;
+                    }
+                    let mine = held.iter().filter(|h| h.instrument == row.instrument);
+                    let shares: Decimal = mine.filter_map(|h| h.quantity).sum();
+                    row.shares = (!shares.is_zero()).then_some(shares);
+                    row.cost = costs.get(row.instrument.as_str()).copied();
+                }
+                PortfolioTable {
+                    portfolio: portfolio.clone(),
+                    table,
+                }
             })
             .collect()
     }

@@ -3,7 +3,8 @@
 
 use super::{FileRows, InputFile, Row};
 use crate::model::{
-    Account, CASH, FORMAT_VERSION, Instrument, LeftOut, Position, Snapshot, SourceFile, Trade,
+    Account, CASH, Covered, FORMAT_VERSION, Instrument, LeftOut, Position, Snapshot, SourceFile,
+    Trade,
 };
 use rust_decimal::Decimal;
 use rust_decimal::dec;
@@ -65,6 +66,15 @@ fn reason_to_leave_out(row: &Row) -> Option<&'static str> {
     None
 }
 
+/// The id and the moment of a snapshot that is made now.
+pub(super) fn stamp() -> (String, OffsetDateTime) {
+    let now = OffsetDateTime::now_utc();
+    (
+        uuid::Uuid::now_v7().to_string(),
+        now.replace_nanosecond(0).unwrap_or(now),
+    )
+}
+
 /// Builds one broker's snapshot from that broker's file and from nothing else.
 pub fn snapshot(rows: &FileRows, file: &InputFile) -> Snapshot {
     let keys = account_keys(rows);
@@ -80,6 +90,10 @@ pub fn snapshot(rows: &FileRows, file: &InputFile) -> Snapshot {
         sha256: file.sha256.clone(),
         as_of: rows.as_of.unwrap_or(file.modified),
     };
+    let covered = rows.trades_from.map(|from| Covered {
+        from,
+        to: source.as_of.max(from),
+    });
 
     let mut positions = Vec::new();
     let mut left_out = Vec::new();
@@ -136,13 +150,12 @@ pub fn snapshot(rows: &FileRows, file: &InputFile) -> Snapshot {
         })
         .collect();
     trades.sort_by_key(|trade| (trade.date, trade.kind));
+    let (id, created_at) = stamp();
 
     Snapshot {
         format_version: FORMAT_VERSION,
-        id: uuid::Uuid::now_v7().to_string(),
-        created_at: OffsetDateTime::now_utc()
-            .replace_nanosecond(0)
-            .unwrap_or_else(|_| OffsetDateTime::now_utc()),
+        id,
+        created_at,
         broker: rows.broker,
         accounts: keys
             .into_iter()
@@ -154,12 +167,15 @@ pub fn snapshot(rows: &FileRows, file: &InputFile) -> Snapshot {
                     .iter()
                     .find(|(of, _)| *of == identity)
                     .map(|(_, guess)| *guess),
+                covered,
+                listed: None,
             })
             .collect(),
         positions,
         instruments,
         left_out,
         trades,
+        lots: Vec::new(),
         with_costs: true,
     }
 }
@@ -202,6 +218,7 @@ mod tests {
             as_of: None,
             rows,
             trades: Vec::new(),
+            trades_from: None,
             types: Vec::new(),
         }
     }

@@ -18,18 +18,23 @@ all of it.
 
 ## What it does
 
-*   **Reads three layouts.** A Schwab positions CSV for all accounts, Vanguard's
+*   **Reads your brokers' files.** Any number at once: from Schwab the positions
+    of all accounts and the history of each, both as CSV, Vanguard's
     `OfxDownload.csv`, and the Quicken file (`.qfx`) of an Empower retirement
-    plan. A source's file replaces that source's holdings and leaves the others
-    as they were.
+    plan. Holdings take the place of what their broker had before, and the other
+    brokers stay as they were. Trades are kept and joined from one import to the
+    next, so that they reach further back than any one file.
 *   **Gets prices.** Daily closes for each symbol held, from the data sources
     that are switched on. Yahoo is asked four times a second, so 50 symbols take
     about 12 seconds. A download is reused for five minutes unless you press
     Refresh.
-*   **Shows the table.** For each holding: value, weight, today's change in
-    percent and dollars, the change over 5 and 20 trading days, and down days in
-    a row. Today's change is totalled for each account, each broker and the
+*   **Shows the table.** For each holding: value, average cost of a share, cost
+    basis, total gain and today's change, both in percent and dollars, weight,
+    the change over 5 and 20 trading days, and down days in a row. The total
+    gain and today's change are added up for each account, each broker and the
     whole portfolio.
+*   **Shows the lots.** A holding opens to the lots it was bought in: the day,
+    the shares, what each cost, the gain, and from when it counts as long-term.
 *   **Ranks the movers two ways.** The switch at the top chooses between "What
     moved the portfolio" (what each holding added to or took from the total) and
     "Biggest moves" (by percent, among holdings of at least a quarter of a
@@ -99,14 +104,56 @@ all of it.
     an estimate: the stand-in's changes, and the file's value moved by the
     stand-in's change since the file's date.
 
+*   What a holding cost is the broker's own figure where its file has one, as
+    Schwab's does for most. Otherwise it is the sum of the lots. When one of the
+    accounts that have a holding does not know what was paid, there is no cost
+    for the whole. A total gain counts only what has a known cost, and says how
+    much of the value that is. It leaves out sales and dividends: it is what you
+    would gain on what you still hold.
+*   Vanguard can list your lots itself. Import that list, and each lot is as
+    Vanguard has it, with the cost, the day and the loss of a wash sale. What you
+    trade afterwards goes on from there, and a sale takes the shares that your
+    account's cost basis method names, such as the dearest first. The list
+    counts as long as it gives, with the later trades, the shares that you hold.
+*   Other lots are worked out from the trades in the brokers' files. A sale takes
+    the oldest shares first, as brokers do when you say nothing else. If you chose
+    other lots for a sale, check them at the broker. Shares from before the
+    first known trade carry the words "Before" and that day, and what the
+    broker's cost leaves for them is given as "about". Where the trades do not
+    add up to the shares you hold, no lots are shown.
+*   When you sell at a loss and buy the same within 30 days before or after, it
+    is a wash sale: the loss counts for no tax yet and is part of what the new
+    shares cost. Such a lot says "Wash sale", its cost and its gain have the loss
+    in them, and a line under the lots says how much that is. It is done as
+    brokers do it, each taxable account by itself. The files do not say which of
+    a day's trades came first, so the broker can have the loss in another lot of
+    the same day. The total is the same. For your tax return a purchase
+    in any other account counts too, and one in an IRA loses you the loss for
+    good. The days for which you had the sold shares also count for the year that
+    makes a gain long-term, so such a lot can be long-term sooner than it says.
+*   When the broker's cost still differs from what the lots cost, a line under
+    them says by how much. The broker may have sold other lots than the oldest.
+
 ## Getting the files
 
-*   **Schwab.** Export the Positions page with all accounts selected. The file
-    is named like `All-Accounts-Positions-2026-12-25-120416.csv`, and its first
-    line starts `"Positions for All-Accounts as of`.
+*   **Schwab, what you hold.** Export the Positions page with all accounts
+    selected. The file is named like
+    `All-Accounts-Positions-2026-12-25-120416.csv`, and its first line starts
+    `"Positions for All-Accounts as of`.
+*   **Schwab, your trades.** The lots need them. Under Accounts, History, choose
+    an account, set the date range to **All**, press **Search** and then
+    **Export**, and take CSV. That gives four years of one account, so do it for
+    each. The file is named like
+    `Joint_Tenant_XXX123_Transactions_20261224-160500.csv`. Keep that name: only
+    it says which account the trades belong to.
 *   **Vanguard.** Download holdings as a CSV file from the download center. The
     file is named `OfxDownload.csv`, and its first line is `Account
     Number,Investment Name,Symbol,Shares,Share Price,Total Value,`.
+
+*   **Vanguard, your lots.** Open Portfolio, Cost basis, and press **Download
+    all**. The file is named like
+    `Cost_Basis_Unrealized_Summary_as_of_12.28.2026.csv`. It is worth a new
+    download after a sale, or after you bought back what you sold at a loss.
 
 *   **Empower.** On the plan's site, open Transaction history, press **Quicken
     QFX**, choose "Activity since the most recent quarter end" and press
@@ -114,30 +161,37 @@ all of it.
     its transactions. The site's pages of investments, balance and holdings
     offer printing and no file.
 
-The file names and first lines were read from real downloads. The menu names on
-Schwab's and Vanguard's sites were not checked while writing this. Empower's
-were read on its site on 2026-12-26.
+The file names and first lines were read from real downloads. The names on
+Schwab's site were read there on 2026-12-27 and Empower's on 2026-12-26.
+Vanguard's were not checked while writing this.
 
-Every import needs the latest file of the broker, with all of its accounts in
-it.
+To bring your holdings up to date you need the broker's latest file, with all of
+its accounts in it. A new history is needed only after you have traded.
 
 ## Using the window
 
 The window is laid out as a Mac app: a sidebar at the left chooses the pane, a
 toolbar holds the pane's controls, and each pane scrolls on its own.
 
-*   **Import.** Drop the files on the window, or press **Import Files…** in the
-    sidebar (Command-O). A sheet reports what each file held: accounts,
-    positions, each account's total, and any row left out with the reason.
-    **Save** stores them, and the first look starts.
+*   **Import.** Drop the files on the window, as many as you have, or press
+    **Import Files…** in the sidebar (Command-O). A sheet says what each file is
+    and whether it is used. A file that the app does not know, or that is older
+    than another, does not stop the rest. Below that stand each broker's
+    accounts and positions, and any row left out with the reason. **Save**
+    stores them, and a look starts.
 *   **Today.** The portfolio's change and each broker's, the movers, each
     account's change, the holdings that are slipping and the funds with a
     possible payout. The capsule in the toolbar switches between the two
     rankings of the movers.
 *   **Holdings.** One row for each holding. Click a column's head to sort by it,
-    and a row to see its details in the panel under the table. The capsule in
-    the toolbar, and the two items under "Needs a look" in the sidebar, narrow
-    the table to the holdings that are slipping or have a possible payout.
+    and a row to see its details in the panel under the table. The triangle in
+    front of a symbol opens its lots, and so does the right arrow key for the
+    chosen row. The left one closes them. A click on Total gain or Today sorts
+    by percent, both ways, and then by dollars. In a narrow window the table
+    leaves out the 5 days, the 20 days and the down days, which the panel has.
+    The capsule in the toolbar, and the two items under "Needs a look" in the
+    sidebar, narrow the table to the holdings that are slipping or have a
+    possible payout.
 *   **Accounts.** Each account's file total beside its total now, and what the
     figures cover. A wide gap between the two totals means a stale file or a
     wrong symbol, so read it first.
@@ -460,9 +514,13 @@ makers are trademarks and are not in this repository. If you may use them, put
 *   No AI account has been added by a person yet. The steps up to the sign-in
     link were checked with the real Claude Code and Codex, and the steps after
     it with made-up programs. Nothing was tried with a real `agy`.
-*   Insights, Chat, the skills and the command have not been used by a person,
-    nor on a real portfolio. They were tried with the real Claude Code and Codex
-    on made-up holdings.
+*   The chat has been used by one person. Insights, the skills and the command
+    have not, nor on a real portfolio. They were tried with the real Claude Code
+    and Codex on made-up holdings.
+*   Schwab's history was read from the files of one investor, with stocks and
+    funds. How it lists options, or a split that changes the symbol, was not
+    seen. For one holding the lots were compared with Schwab's own, and they
+    agreed.
 *   The plugin was installed with both real programs in settings folders made
     for the test. A Claude session has used it. No Codex session has.
 *   It has been built on macOS 26 with Apple silicon, and nowhere else.

@@ -24,6 +24,9 @@ The companies in the picture are made up. There is more to see at
     funds are counted, or how it would have done in 2022.
 *   **Shows the day.** What each holding did today and over the last weeks, and
     what moved the whole, across all your accounts.
+*   **Shows what you paid.** Average cost, cost basis and total gain of each
+    holding, account and portfolio, and every lot with the day from which it
+    counts as long-term.
 *   **Follows any symbol.** A watchlist with charts, prices from outside regular
     hours, and simulated prices while the exchanges are closed.
 *   **Keeps portfolios apart.** Yours and your family's are each worked out
@@ -55,13 +58,15 @@ cargo run -p stocrates --example screen_on_fixtures -- --olympus
 
 ## Bring your holdings
 
-There is no broker login. Download the file your broker offers and drop it on
-the window.
+There is no broker login. Download the files your brokers offer and drop them on
+the window, all at once if you like.
 
 | Broker | Where the file is |
 | ------ | ----------------- |
 | Schwab | Export the Positions page with all accounts selected |
+| Schwab, for the lots | Accounts, History: the range All, Search, then Export as CSV, for each account |
 | Vanguard | Download holdings as a CSV file from the download center |
+| Vanguard, for the lots | Portfolio, Cost basis: Download all |
 | Empower | Transaction history, Quicken QFX, since the most recent quarter end |
 
 ## Choose your data sources

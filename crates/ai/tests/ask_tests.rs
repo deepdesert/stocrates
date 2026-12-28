@@ -125,7 +125,7 @@ async fn with_leave_a_position_is_told_with_its_costs_and_its_lots() {
         "{said}"
     );
     assert!(
-        said.contains("| before the file begins | 99 | not known"),
+        said.contains("| before 30 Dec 2025 | 99 | not known"),
         "{said}"
     );
     // Both are within 30 days of the third of January.
@@ -144,6 +144,52 @@ async fn with_leave_a_position_is_told_with_its_costs_and_its_lots() {
         "{accounts}"
     );
     assert!(accounts.contains("| $500.00\n"), "{accounts}");
+}
+
+#[tokio::test]
+async fn a_lot_whose_cost_has_the_loss_of_a_wash_sale_says_so() {
+    let root = tempfile::tempdir().unwrap();
+    let history = "Sample_Account_Two_XXX456_Transactions_20260102-132315.csv";
+    let engine = engine_with(&root, &["schwab_positions.csv", history]).await;
+    let desk = desk(&engine, None);
+    let one = given(json!({"symbol": "SAMPLED"}));
+    let closed = desk.answer("position", &one).await.unwrap();
+    assert!(closed.contains("| 22 Dec 2025, wash sale | "), "{closed}");
+    let mut allowed = Allowed::load(engine.paths());
+    allowed.amounts = true;
+    allowed.save(engine.paths()).unwrap();
+    // It was bought at 900, and 300 were lost on the three before.
+    let said = desk.answer("position", &one).await.unwrap();
+    assert!(
+        said.contains("| 22 Dec 2025, wash sale | 3 | $1,000.00 | "),
+        "{said}"
+    );
+    assert!(!said.contains("the broker's cost is"), "{said}");
+}
+
+#[tokio::test]
+async fn the_brokers_own_list_of_lots_is_named_as_such() {
+    let root = tempfile::tempdir().unwrap();
+    let files = ["vanguard_ofxdownload.csv", "vanguard_lots.csv"];
+    let engine = engine_with(&root, &files).await;
+    let one = given(json!({"symbol": "SAMPLEA"}));
+    let said = desk(&engine, None).answer("position", &one).await.unwrap();
+    // One account is in the list. What the other has does not fit it.
+    assert!(said.contains("| 20 Nov 2025 | "), "{said}");
+    for part in [
+        "The lots are the broker's own list for 1 Vanguard, kind not known as of 2 Jan 2026.",
+        "The others are worked out from the purchases",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine_with(&root, &files[..1]).await;
+    let said = desk(&engine, None).answer("position", &one).await.unwrap();
+    assert!(
+        said.contains("They are worked out from the purchases"),
+        "{said}"
+    );
+    assert!(!said.contains("own list"), "{said}");
 }
 
 #[tokio::test]

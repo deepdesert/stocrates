@@ -1,34 +1,43 @@
 //! The Holdings pane: one row for each holding, in a table whose head stays
-//! put, whose columns sort and whose rows can be chosen. The chosen holding's
-//! details stand in a panel under the table.
+//! put, whose columns sort and whose rows can be chosen. A row opens to show its
+//! lots. The chosen holding's details stand in a panel under the table.
 
 use super::figures::{Flags, display_name, flags, market_symbol, symbol_shown, with_menu};
 use super::format::{money, points, share, short_date, signed_money, signed_pct};
 use super::skin::{
-    FIGURE, Icon, MEDIUM, Press, STRONG, Skin, TEXT, badge, figure, fit, head, icon, push_button,
-    scroll, separator, share_bar, small, tool_button,
+    FIGURE, FIGURE_MEDIUM, Icon, MEDIUM, Press, STRONG, Skin, TEXT, badge, figure, figures, fit,
+    head, icon, push_button, scroll, separator, share_bar, small, tool_button,
 };
-use super::{Message, Shown};
+use super::{Message, Shown, lots};
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Background, Center, Color, Element, Fill, Length, Padding, Right, Theme};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use stocrates_core::Notice;
+use stocrates_core::lots::gained;
 use stocrates_core::model::{CASH, HoldingRow, NO_TICKER, Table};
 
 const DAGGER: &str = "\u{2020}";
 /// The height of a row of the table. The window reckons with it to keep the
 /// chosen row in view.
-pub const ROW: f32 = 30.0;
+pub const ROW: f32 = 36.0;
 /// The space at each side of a row. The right side leaves room for the scroll
 /// bar, so that it never lies on the last column.
-const EDGES: Padding = Padding {
+pub const EDGES: Padding = Padding {
     top: 0.0,
     right: 22.0,
     bottom: 0.0,
-    left: 14.0,
+    left: 10.0,
 };
+/// How wide the window has to be for every column. In a narrower one the table
+/// leaves two out, and below the second width three. The panel under it has them
+/// all.
+const WIDE: f32 = 1240.0;
+const MIDDLE: f32 = 1120.0;
+/// The room for the triangle in front of a symbol.
+pub const TURN: f32 = 16.0;
 
 /// A column of the table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,38 +45,68 @@ pub enum Column {
     Symbol,
     Name,
     Value,
+    Average,
+    Cost,
+    Gain,
     Weight,
     Today,
-    Dollars,
     Days5,
     Days20,
     Down,
 }
 
 impl Column {
-    const ALL: [Column; 9] = [
+    const ALL: [Column; 11] = [
         Column::Symbol,
         Column::Name,
         Column::Value,
+        Column::Average,
+        Column::Cost,
+        Column::Gain,
         Column::Weight,
         Column::Today,
-        Column::Dollars,
         Column::Days5,
         Column::Days20,
         Column::Down,
     ];
 
-    fn width(self) -> Length {
+    /// The columns that a window of this width has room for.
+    pub fn shown(width: f32) -> impl Iterator<Item = Column> {
+        Column::ALL.into_iter().filter(move |c| c.fits(width))
+    }
+
+    fn fits(self, width: f32) -> bool {
         match self {
-            Column::Symbol => Length::Fixed(78.0),
+            Column::Days20 | Column::Down => width >= WIDE,
+            Column::Days5 => width >= MIDDLE,
+            _ => true,
+        }
+    }
+
+    /// Whether it gives percent, with the dollars under them.
+    fn has_dollars(self) -> bool {
+        matches!(self, Column::Gain | Column::Today)
+    }
+
+    /// Its width. The name takes what the others leave.
+    pub fn fixed(self) -> f32 {
+        match self {
+            Column::Symbol => TURN + 74.0,
+            Column::Name => 0.0,
+            Column::Value | Column::Cost => 100.0,
+            Column::Average => 88.0,
+            Column::Gain => 98.0,
+            Column::Weight => 64.0,
+            Column::Today => 92.0,
+            Column::Days5 | Column::Days20 => 71.0,
+            Column::Down => 48.0,
+        }
+    }
+
+    pub fn width(self) -> Length {
+        match self {
             Column::Name => Fill,
-            Column::Value => Length::Fixed(112.0),
-            Column::Weight => Length::Fixed(74.0),
-            Column::Today => Length::Fixed(78.0),
-            Column::Dollars => Length::Fixed(104.0),
-            Column::Days5 => Length::Fixed(80.0),
-            Column::Days20 => Length::Fixed(80.0),
-            Column::Down => Length::Fixed(58.0),
+            _ => Length::Fixed(self.fixed()),
         }
     }
 
@@ -81,6 +120,8 @@ impl Column {
 pub struct Sort {
     pub column: Column,
     pub descending: bool,
+    /// By the dollars of a column that has percent and dollars.
+    pub dollars: bool,
 }
 
 impl Default for Sort {
@@ -89,24 +130,29 @@ impl Default for Sort {
         Sort {
             column: Column::Value,
             descending: true,
+            dollars: false,
         }
     }
 }
 
 impl Sort {
     /// What a click on a column's head does: a new column sorts with its
-    /// largest first (or A first, for words), and the same column turns over.
+    /// largest first (or A first, for words), and the same column turns over. One
+    /// that has percent and dollars goes on from the percent to the dollars.
     pub fn clicked(self, column: Column) -> Sort {
-        if self.column == column {
-            Sort {
-                column,
-                descending: !self.descending,
-            }
-        } else {
-            Sort {
+        if self.column != column {
+            return Sort {
                 column,
                 descending: !column.is_words(),
-            }
+                dollars: false,
+            };
+        }
+        // Both ways of one figure are through.
+        let next = column.has_dollars() && !self.descending;
+        Sort {
+            column,
+            descending: !self.descending,
+            dollars: self.dollars != next,
         }
     }
 }
@@ -151,12 +197,16 @@ fn compare(a: &HoldingRow, b: &HoldingRow, sort: Sort) -> Ordering {
         Column::Symbol => way(a.instrument.cmp(&b.instrument)),
         Column::Name => way(a.name.to_lowercase().cmp(&b.name.to_lowercase())),
         Column::Value => way(a.value.cmp(&b.value)),
+        Column::Average => number(a.average(), b.average()),
+        Column::Cost => number(a.cost, b.cost),
+        Column::Gain if sort.dollars => number(a.gain(), b.gain()),
+        Column::Gain => number(a.gain_pct(), b.gain_pct()),
         Column::Weight => way(a.weight.cmp(&b.weight)),
-        Column::Today => number(change(a, a.today_change), change(b, b.today_change)),
-        Column::Dollars => number(
+        Column::Today if sort.dollars => number(
             change(a, a.today_change_value),
             change(b, b.today_change_value),
         ),
+        Column::Today => number(change(a, a.today_change), change(b, b.today_change)),
         Column::Days5 => number(a.change_5d, b.change_5d),
         Column::Days20 => number(a.change_20d, b.change_20d),
         Column::Down => number(
@@ -167,14 +217,42 @@ fn compare(a: &HoldingRow, b: &HoldingRow, sort: Sort) -> Ordering {
     order.then_with(|| a.instrument.cmp(&b.instrument))
 }
 
-pub fn view<'a>(
-    shown: &'a Shown,
-    filter: Filter,
-    sort: Sort,
-    selected: Option<&'a str>,
-    notices: &'a [Notice],
-    skin: Skin,
-) -> Element<'a, Message> {
+/// Where the row of a holding lies in the table: its upper edge and its lower
+/// one, below the lines of the rows that are open above it.
+pub fn place(
+    rows: &[&HoldingRow],
+    shown: &Shown,
+    open: &BTreeSet<String>,
+    at: usize,
+) -> (f32, f32) {
+    let above = rows[..at].iter().filter(|h| open.contains(&h.instrument));
+    let lines: usize = above.map(|h| lots::lines(h, &shown.held).len()).sum();
+    let top = at as f32 * ROW + lines as f32 * lots::LINE;
+    (top, top + ROW)
+}
+
+/// What the table is drawn from beside its rows.
+#[derive(Clone, Copy)]
+pub struct Drawn<'a> {
+    pub filter: Filter,
+    pub sort: Sort,
+    pub selected: Option<&'a str>,
+    /// The holdings whose lots are shown.
+    pub open: &'a BTreeSet<String>,
+    pub notices: &'a [Notice],
+    /// How wide the window is.
+    pub width: f32,
+}
+
+pub fn view<'a>(shown: &'a Shown, drawn: Drawn<'a>, skin: Skin) -> Element<'a, Message> {
+    let Drawn {
+        filter,
+        sort,
+        selected,
+        open,
+        notices,
+        width,
+    } = drawn;
     let t = &shown.table;
     let rows = ordered(t, filter, sort);
     let largest = t
@@ -189,14 +267,16 @@ pub fn view<'a>(
     };
 
     let mut heads = row![].padding(EDGES).height(26).align_y(Center);
-    for column in Column::ALL {
+    for column in Column::shown(width) {
         let label = match column {
             Column::Symbol => "Symbol",
             Column::Name => "Name",
             Column::Value => "Value",
+            Column::Average => "Avg cost",
+            Column::Cost => "Cost basis",
+            Column::Gain => "Total gain",
             Column::Weight => "Weight",
             Column::Today => today,
-            Column::Dollars => "In dollars",
             Column::Days5 => "5 days",
             Column::Days20 => "20 days",
             Column::Down => "Down",
@@ -221,7 +301,12 @@ pub fn view<'a>(
     }
     for (i, h) in rows.iter().enumerate() {
         let chosen = selected == Some(h.instrument.as_str());
-        body = body.push(holding_row(h, t, i, chosen, largest, skin));
+        let lines = lots::lines(h, &shown.held);
+        let turned = (!lines.is_empty()).then(|| open.contains(&h.instrument));
+        body = body.push(holding_row(h, t, i, chosen, turned, largest, width, skin));
+        if turned == Some(true) {
+            body = body.push(lots::view(h, lines, shown.today, width, skin));
+        }
     }
 
     let mut pane = column![
@@ -232,8 +317,15 @@ pub fn view<'a>(
             .on_scroll(Message::Viewed)
             .height(Fill)
     ];
+    if rows.len() > 1 {
+        pane = pane
+            .push(separator(skin))
+            .push(total_row(&rows, shown, width, skin));
+    }
     if let Some(h) = selected.and_then(|key| t.holding(key)) {
-        pane = pane.push(separator(skin)).push(detail(h, t, notices, skin));
+        pane = pane
+            .push(separator(skin))
+            .push(detail(h, shown, notices, skin));
     }
     pane.into()
 }
@@ -242,6 +334,12 @@ pub fn view<'a>(
 /// sorted by carries an arrow.
 fn column_head<'a>(column: Column, label: &'a str, sort: Sort, skin: Skin) -> Element<'a, Message> {
     let active = sort.column == column;
+    // Of percent and dollars the head names the one that the rows are sorted by.
+    let label = match (active && column.has_dollars(), sort.dollars) {
+        (true, true) => format!("{label} $"),
+        (true, false) => format!("{label} %"),
+        _ => label.to_string(),
+    };
     let words = head(label, skin).color(if active { skin.ink } else { skin.ink2 });
     let arrow: Element<'a, Message> = if active {
         icon(
@@ -256,7 +354,13 @@ fn column_head<'a>(column: Column, label: &'a str, sort: Sort, skin: Skin) -> El
     } else {
         Space::new().width(0).into()
     };
-    let inside: Element<'a, Message> = if column.is_words() {
+    let inside: Element<'a, Message> = if column == Column::Symbol {
+        // It stands over the symbols, past the triangles.
+        row![Space::new().width(TURN - 3.0), words, arrow]
+            .spacing(3)
+            .align_y(Center)
+            .into()
+    } else if column.is_words() {
         row![words, arrow].spacing(3).align_y(Center).into()
     } else {
         row![arrow, words].spacing(3).align_y(Center).into()
@@ -273,14 +377,118 @@ fn column_head<'a>(column: Column, label: &'a str, sort: Sort, skin: Skin) -> El
         .into()
 }
 
+/// A cell with percent and the dollars under it.
+fn two_lines<'a>(
+    pct: Option<String>,
+    dollars: Option<String>,
+    color: Color,
+    column: Column,
+) -> Element<'a, Message> {
+    container(figures(pct, dollars, color))
+        .width(column.width())
+        .align_x(Right)
+        .into()
+}
+
+/// The foot of the table: what all rows come to.
+fn total_row<'a>(
+    rows: &[&HoldingRow],
+    shown: &Shown,
+    width: f32,
+    skin: Skin,
+) -> Element<'a, Message> {
+    let is_shown = |instrument: &str| rows.iter().any(|h| h.instrument == instrument);
+    let mine = shown.held.iter().filter(|h| is_shown(&h.instrument));
+    let gained = gained(&shown.table, mine);
+    let value: Decimal = rows.iter().map(|h| h.value).sum();
+    let weight: Decimal = rows.iter().map(|h| h.weight).sum();
+    // Only what counts in the day's sums counts here.
+    let counted = rows.iter().filter(|h| h.added_to_total.is_some());
+    let day: Decimal = counted.filter_map(|h| h.today_change_value).sum();
+    let before = value - day;
+    let day_pct = (!before.is_zero() && shown.table.newest_price_date.is_some())
+        .then(|| day / before * Decimal::ONE_HUNDRED);
+    let known = gained
+        .covers()
+        .map(|part| format!("Cost known for {part}%"));
+    let strong = |words: String| {
+        container(text(words).size(13).font(FIGURE_MEDIUM).color(skin.ink)).align_x(Right)
+    };
+    let tone = |v: Option<Decimal>| skin.tone(v.unwrap_or_default());
+    let mut line = row![
+        container(text("Total").size(13).font(MEDIUM).color(skin.ink))
+            .padding(Padding {
+                left: TURN,
+                ..Padding::ZERO
+            })
+            .width(Column::Symbol.width()),
+        container(text(known.unwrap_or_default()).size(11).color(skin.ink3)).width(Fill),
+        strong(money(value)).width(Column::Value.width()),
+        Space::new().width(Column::Average.width()),
+        strong(if gained.cost.is_zero() {
+            String::new()
+        } else {
+            money(gained.cost)
+        })
+        .width(Column::Cost.width()),
+        two_lines(
+            gained.gain_pct().map(signed_pct),
+            gained.gain().map(signed_money),
+            tone(gained.gain()),
+            Column::Gain,
+        ),
+        container(figure(share(weight.min(Decimal::ONE_HUNDRED)), skin.ink2))
+            .width(Column::Weight.width())
+            .align_x(Right),
+        two_lines(
+            day_pct.map(signed_pct),
+            day_pct.map(|_| signed_money(day)),
+            tone(day_pct),
+            Column::Today,
+        ),
+    ];
+    for column in [Column::Days5, Column::Days20, Column::Down] {
+        if column.fits(width) {
+            line = line.push(Space::new().width(column.width()));
+        }
+    }
+    container(line.align_y(Center).height(ROW + 2.0))
+        .padding(EDGES)
+        .width(Fill)
+        .style(move |_theme: &Theme| container::Style {
+            background: Some(Background::Color(skin.group)),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// The triangle in front of a holding that can be opened.
+fn turner<'a>(h: &HoldingRow, open: bool, color: Color) -> Element<'a, Message> {
+    let mark = if open { Icon::Down } else { Icon::Right };
+    button(
+        container(icon(mark, 11.0, color))
+            .width(TURN)
+            .height(ROW)
+            .align_y(Center),
+    )
+    .padding(0)
+    .on_press(Message::Turn(h.instrument.clone()))
+    .style(|_theme: &Theme, _status| button::Style::default())
+    .into()
+}
+
 /// One row of the table. The chosen row takes the accent, and every text on
-/// it turns white, as the system does it.
+/// it turns white, as the system does it. `turned` says whether its lots are
+/// shown, and is `None` when it has none to show.
+#[allow(clippy::too_many_arguments)]
 fn holding_row<'a>(
     h: &'a HoldingRow,
     t: &Table,
     index: usize,
     chosen: bool,
+    turned: Option<bool>,
     largest: f64,
+    width: f32,
     skin: Skin,
 ) -> Element<'a, Message> {
     let ink = move |color: Color| if chosen { skin.select_ink } else { color };
@@ -323,23 +531,41 @@ fn holding_row<'a>(
             .align_x(Right)
             .into()
     };
+    // Percent, with the dollars under them.
+    let double = |pct: Option<Decimal>, dollars: Option<Decimal>, column: Column| {
+        let tone = |v: Option<Decimal>| ink(skin.tone(v.unwrap_or_default()));
+        two_lines(
+            pct.map(signed_pct),
+            dollars.map(signed_money),
+            tone(pct.or(dollars)),
+            column,
+        )
+    };
     let dagger = |on: bool| if on { DAGGER } else { "" };
     let weight_share = if largest > 0.0 {
         h.weight.to_f64().unwrap_or(0.0) / largest
     } else {
         0.0
     };
-    let line = row![
-        container(fit(
-            symbol_shown(&h.instrument).to_string(),
-            13.0,
-            MEDIUM,
-            ink(if h.instrument.starts_with(NO_TICKER) {
-                skin.ink3
-            } else {
-                skin.ink
-            }),
-        ))
+    let turn = match turned {
+        Some(open) => turner(h, open, ink(skin.ink2)),
+        None => Space::new().width(TURN).into(),
+    };
+    let mut line = row![
+        row![
+            turn,
+            fit(
+                symbol_shown(&h.instrument).to_string(),
+                13.0,
+                MEDIUM,
+                ink(if h.instrument.starts_with(NO_TICKER) {
+                    skin.ink3
+                } else {
+                    skin.ink
+                }),
+            )
+        ]
+        .align_y(Center)
         .width(Column::Symbol.width()),
         container(name)
             .width(Column::Name.width())
@@ -348,6 +574,9 @@ fn holding_row<'a>(
                 ..Padding::ZERO
             }),
         number(Some(money(h.value)), skin.ink, Column::Value),
+        number(h.average().map(money), skin.ink2, Column::Average),
+        number(h.cost.map(money), skin.ink2, Column::Cost),
+        double(h.gain_pct(), h.gain(), Column::Gain),
         container(
             column![
                 figure(share(h.weight), ink(skin.ink2)),
@@ -358,32 +587,33 @@ fn holding_row<'a>(
         )
         .width(Column::Weight.width())
         .align_x(Right),
-        number(
-            today.map(signed_pct),
-            skin.tone(today.unwrap_or_default()),
-            Column::Today
-        ),
-        number(
-            dollars.map(signed_money),
-            skin.tone(dollars.unwrap_or_default()),
-            Column::Dollars
-        ),
-        number(
+        double(today, dollars, Column::Today),
+    ]
+    .align_y(Center)
+    .height(ROW);
+    if Column::Days5.fits(width) {
+        line = line.push(number(
             h.change_5d
                 .map(|v| format!("{}{}", signed_pct(v), dagger(h.payout_in_5d))),
             skin.tone(h.change_5d.unwrap_or_default()),
-            Column::Days5
-        ),
-        number(
-            h.change_20d.map(|v| format!(
-                "{}{}",
-                signed_pct(v),
-                dagger(!h.possible_payout_days.is_empty())
-            )),
+            Column::Days5,
+        ));
+    }
+    if Column::Days20.fits(width) {
+        line = line.push(number(
+            h.change_20d.map(|v| {
+                format!(
+                    "{}{}",
+                    signed_pct(v),
+                    dagger(!h.possible_payout_days.is_empty())
+                )
+            }),
             skin.tone(h.change_20d.unwrap_or_default()),
-            Column::Days20
-        ),
-        number(
+            Column::Days20,
+        ));
+    }
+    if Column::Down.fits(width) {
+        line = line.push(number(
             h.down_days
                 .map(|d| format!("{d}{}", dagger(h.payout_in_down_days))),
             if h.down_days.unwrap_or(0) >= 3 {
@@ -391,11 +621,9 @@ fn holding_row<'a>(
             } else {
                 skin.ink3
             },
-            Column::Down
-        ),
-    ]
-    .align_y(Center)
-    .height(ROW);
+            Column::Down,
+        ));
+    }
 
     let striped = index % 2 == 1;
     let line = button(line)
@@ -425,10 +653,11 @@ fn holding_row<'a>(
 /// notes that the row has room only to hint at.
 fn detail<'a>(
     h: &'a HoldingRow,
-    t: &'a Table,
+    shown: &'a Shown,
     notices: &'a [Notice],
     skin: Skin,
 ) -> Element<'a, Message> {
+    let t = &shown.table;
     let cash = h.instrument == CASH;
     let field = |label: &'a str, value: String, color: Color| -> Element<'a, Message> {
         column![small(label, skin), figure(value, color)]
@@ -439,14 +668,20 @@ fn detail<'a>(
     let tone = |v: Option<Decimal>| skin.tone(v.unwrap_or_default());
     let today = h.today_change.filter(|_| !cash);
     let dollars = h.today_change_value.filter(|_| !cash);
-    let mut fields = row![
+    // What is owned stands in one row, and how it moved in the next.
+    let mut owned = row![
         field("Value", money(h.value), skin.ink),
         field("Weight", share(h.weight), skin.ink),
     ]
     .spacing(26);
+    for (label, value, color) in lots::fields(h, skin) {
+        owned = owned.push(field(label, value, color));
+    }
+    let mut fields = column![owned].spacing(10);
     if !cash {
-        fields = fields
-            .push(field(
+        let none = || "\u{2014}".to_string();
+        let moved = row![
+            field(
                 if t.so_far_today {
                     "So far today"
                 } else {
@@ -455,37 +690,36 @@ fn detail<'a>(
                 match (today, dollars) {
                     (Some(p), Some(d)) => format!("{}  {}", signed_pct(p), signed_money(d)),
                     (Some(p), None) => signed_pct(p),
-                    _ => "\u{2014}".to_string(),
+                    _ => none(),
                 },
                 tone(today),
-            ))
-            .push(field(
+            ),
+            field(
                 "Added to the total",
-                h.added_to_total
-                    .map(points)
-                    .unwrap_or_else(|| "\u{2014}".to_string()),
+                h.added_to_total.map_or_else(none, points),
                 tone(h.added_to_total),
-            ))
-            .push(field("5 days", pct(h.change_5d), tone(h.change_5d)))
-            .push(field("20 days", pct(h.change_20d), tone(h.change_20d)))
-            .push(field(
+            ),
+            field("5 days", pct(h.change_5d), tone(h.change_5d)),
+            field("20 days", pct(h.change_20d), tone(h.change_20d)),
+            field(
                 "Down days",
-                h.down_days
-                    .map(|d| d.to_string())
-                    .unwrap_or_else(|| "\u{2014}".to_string()),
+                h.down_days.map_or_else(none, |d| d.to_string()),
                 skin.ink,
-            ))
-            .push(field(
+            ),
+            field(
                 "Priced on",
-                h.price_date
-                    .map(short_date)
-                    .unwrap_or_else(|| "\u{2014}".to_string()),
+                h.price_date.map_or_else(none, short_date),
                 skin.ink,
-            ));
+            ),
+        ];
+        fields = fields.push(moved.spacing(26));
     }
     let mut words = column![].spacing(3);
     for (sentence, color) in remarks(h, t, notices, skin) {
         words = words.push(text(sentence).size(12).color(color));
+    }
+    if let Some(sentence) = lots::remark(h, &shown.held) {
+        words = words.push(text(sentence).size(12).color(skin.ink2));
     }
     let kind = match (&h.stand_in, h.kind) {
         (Some(like), _) => format!("Follows {like}"),
@@ -646,7 +880,18 @@ mod tests {
             (by_today.column, by_today.descending),
             (Column::Today, true)
         );
-        assert!(!by_today.clicked(Column::Today).descending);
+        // It goes on from the percent, both ways, to the dollars, and back.
+        let mut sort = by_today;
+        let mut turns = Vec::new();
+        for _ in 0..4 {
+            sort = sort.clicked(Column::Today);
+            turns.push((sort.descending, sort.dollars));
+        }
+        let through = [(false, false), (true, true), (false, true), (true, false)];
+        assert_eq!(turns, through);
+        // Another column has one figure and turns over.
+        let by_weight = start.clicked(Column::Weight).clicked(Column::Weight);
+        assert_eq!((by_weight.descending, by_weight.dollars), (false, false));
         let by_symbol = start.clicked(Column::Symbol);
         assert_eq!(
             (by_symbol.column, by_symbol.descending),
@@ -676,6 +921,8 @@ mod tests {
             valued_from_file: false,
             stand_in: None,
             price_from: None,
+            cost: None,
+            shares: None,
         };
         let rows = [
             row("B", Some(dec!(1))),
@@ -686,6 +933,7 @@ mod tests {
             let sort = Sort {
                 column: Column::Today,
                 descending,
+                dollars: false,
             };
             let mut sorted: Vec<&HoldingRow> = rows.iter().collect();
             sorted.sort_by(|a, b| compare(a, b, sort));

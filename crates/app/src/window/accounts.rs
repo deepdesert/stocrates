@@ -8,12 +8,13 @@ use super::{Message, Shown};
 use iced::widget::{column, container, row, text};
 use iced::{Center, Color, Element, Fill, Padding, Right};
 use rust_decimal::Decimal;
+use stocrates_core::lots::gained;
 use stocrates_core::model::{AccountRow, Table, has_ticker};
 
 pub fn view<'a>(shown: &'a Shown, skin: Skin) -> Element<'a, Message> {
     let t = &shown.table;
     scroll(
-        column![accounts(t, skin), coverage(t, skin)]
+        column![accounts(shown, skin), coverage(t, skin)]
             .spacing(14)
             .padding(Padding {
                 top: 6.0,
@@ -34,7 +35,8 @@ fn cell<'a>(content: impl Into<Element<'a, Message>>, width: f32) -> Element<'a,
 /// Each account: what its file said and what it is worth at the prices used
 /// now. A wide gap between the two is the sign of a stale file or a wrong
 /// symbol.
-fn accounts(t: &Table, skin: Skin) -> Element<'_, Message> {
+fn accounts(shown: &Shown, skin: Skin) -> Element<'_, Message> {
+    let t = &shown.table;
     let priced = t.newest_price_date.is_some();
     let file_of = |a: &AccountRow| {
         t.brokers
@@ -50,7 +52,8 @@ fn accounts(t: &Table, skin: Skin) -> Element<'_, Message> {
             cell(head("File's total", skin), 130.0),
             cell(head("Total now", skin), 130.0),
             cell(head("Gap", skin), 80.0),
-            cell(head("Change today", skin), 120.0),
+            cell(head("Change today", skin), 110.0),
+            cell(head("Total gain", skin), 120.0),
         ]
         .padding([0, 16]),
         separator(skin),
@@ -61,6 +64,7 @@ fn accounts(t: &Table, skin: Skin) -> Element<'_, Message> {
             list = list.push(separator(skin));
         }
         let gap = gap(a);
+        let gain = gained(t, shown.held.iter().filter(|h| h.account == a.key)).gain();
         // A gap wider than 5 percent stands out.
         let wide = gap.is_some_and(|g| g.abs() > Decimal::from(5));
         let change: (String, Color) = if priced {
@@ -84,7 +88,14 @@ fn accounts(t: &Table, skin: Skin) -> Element<'_, Message> {
                     ),
                     80.0
                 ),
-                cell(figure(change.0, change.1), 120.0),
+                cell(figure(change.0, change.1), 110.0),
+                cell(
+                    figure(
+                        gain.map(signed_money).unwrap_or_default(),
+                        skin.tone(gain.unwrap_or_default())
+                    ),
+                    120.0
+                ),
             ]
             .padding([0, 16])
             .align_y(Center),

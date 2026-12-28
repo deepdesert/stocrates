@@ -38,6 +38,9 @@
 //!   --regular                 regular hours only on the chart of a day
 //!   --find <words>            search for these words
 //!   --menu <symbol>           open the menu of that symbol under the pointer
+//!   --turn <symbols>          show the lots of these holdings in the table
+//!   --also <file>             import this file as well. It can be given more
+//!                             than once
 //!   --pointer <at>[,<from>]   hold the pointer on the chart, from 0 to 1, or a
 //!                             measure between two places
 //!   --empower                 also import the made-up Empower file, whose one
@@ -148,6 +151,7 @@ struct Options {
     light: bool,
     pane: Option<String>,
     select: Option<String>,
+    turn: Vec<String>,
     down: i32,
     split: bool,
     empty_second: bool,
@@ -206,6 +210,7 @@ fn main() -> iced::Result {
         light: false,
         pane: None,
         select: None,
+        turn: Vec::new(),
         down: 0,
         split: false,
         empty_second: false,
@@ -222,6 +227,7 @@ fn main() -> iced::Result {
         simulated: false,
     };
     let mut folder_given: Option<PathBuf> = None;
+    let mut also: Vec<PathBuf> = Vec::new();
     let mut live = false;
     let mut olympus = false;
     let mut sources = None;
@@ -251,6 +257,11 @@ fn main() -> iced::Result {
             "--light" => options.light = true,
             "--pane" => options.pane = args.next(),
             "--select" => options.select = args.next(),
+            "--turn" => {
+                let given = args.next().unwrap_or_default();
+                options.turn = given.split(',').map(str::to_string).collect();
+            }
+            "--also" => also.extend(args.next().map(PathBuf::from)),
             "--down" => options.down = args.next().and_then(|s| s.parse().ok()).unwrap_or(0),
             "--home" => home = args.next().map(PathBuf::from),
             "--split" => options.split = true,
@@ -318,6 +329,7 @@ fn main() -> iced::Result {
     if empower {
         options.files.push(fixture("empower_download.qfx"));
     }
+    options.files.extend(also);
 
     let keep = home.is_some();
     let folder = home.unwrap_or_else(|| {
@@ -600,7 +612,9 @@ impl<P: PriceSource> Harness<P> {
                 // On the second tick the sidebar chooses the pane and a row is
                 // chosen, when the options ask for either.
                 if self.ticks == 2
-                    && (self.options.pane.is_some() || self.options.select.is_some())
+                    && (self.options.pane.is_some()
+                        || self.options.select.is_some()
+                        || !self.options.turn.is_empty())
                     && !matches!(self.options.scene.as_str(), "save" | "newaccounts")
                 {
                     let mut steps = Vec::new();
@@ -620,6 +634,9 @@ impl<P: PriceSource> Harness<P> {
                         steps.push(Task::done(Outer::App(Message::Select(Some(
                             symbol.clone(),
                         )))));
+                    }
+                    for symbol in &self.options.turn {
+                        steps.push(Task::done(Outer::App(Message::Turn(symbol.clone()))));
                     }
                     return Task::batch(steps);
                 }

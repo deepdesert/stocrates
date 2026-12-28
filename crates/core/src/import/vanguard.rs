@@ -83,7 +83,11 @@ fn trade_of(cells: &[&str]) -> Option<TradeRow> {
         kind: kind_of(cell(3))?,
         symbol: symbol.to_string(),
         quantity,
-        price: parse_number(cell(8)).filter(|price| !price.is_zero()),
+        // The net amount has the fees in it. Not every line has one.
+        price: parse_number(cell(11))
+            .filter(|net| !net.is_zero())
+            .map(|net| net.abs() / quantity)
+            .or_else(|| parse_number(cell(8)).filter(|price| !price.is_zero())),
     })
 }
 
@@ -124,6 +128,7 @@ impl HoldingsImporter for VanguardOfxDownload {
         let (mut rows, mut trades) = (Vec::new(), Vec::new());
         let mut seen: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut in_trades = false;
+        let mut trades_from: Option<Date> = None;
         for line in lines {
             if line.is_empty() {
                 continue;
@@ -142,6 +147,8 @@ impl HoldingsImporter for VanguardOfxDownload {
             if in_trades {
                 let of = seen.entry(cell(0).to_string()).or_default();
                 of.extend([cell(3), cell(13)].map(str::to_lowercase));
+                let day = date_of(cell(1));
+                trades_from = trades_from.into_iter().chain(day).min();
                 trades.extend(trade_of(&cells));
                 continue;
             }
@@ -176,6 +183,7 @@ impl HoldingsImporter for VanguardOfxDownload {
             as_of: None,
             rows,
             trades,
+            trades_from,
             types: seen
                 .into_iter()
                 .filter_map(|(account, trades)| Some((account, type_in(&trades)?)))

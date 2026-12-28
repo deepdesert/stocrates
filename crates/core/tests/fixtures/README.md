@@ -16,6 +16,11 @@ Every name, symbol, account number and amount in these files is made up.
     end.
 *   `vanguard_unknown_table.csv`: the same file with one more table after the
     trades, under a header the reader does not know.
+*   `vanguard_lots.csv`: the first line, the header row and the way of writing
+    days, amounts and missing figures have the form of the list of lots that the
+    author downloaded from Vanguard's cost basis page on 2026-12-28. It fits the
+    shares in `vanguard_ofxdownload.csv`, except in the second account, and has
+    a third account that holds nothing there.
 *   `unrecognised.csv`: a file in no layout the app reads.
 *   `prices/`: one file of daily closes for each symbol the broker files hold
     with shares, in the layout the replay price source reads
