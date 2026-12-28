@@ -42,4 +42,4 @@ the example of [Orca](https://github.com/stablyai/orca). None of its code is her
 ## Packages
 
 The Rust packages that Stocrates is built with are listed in `Cargo.lock`. Each
-carries its own license.
+carries its own license. In a released app the About window shows them all.

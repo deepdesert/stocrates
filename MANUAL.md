@@ -490,6 +490,52 @@ makers are trademarks and are not in this repository. If you may use them, put
 `claude.svg`, `openai.svg` and `antigravity.svg` into
 `crates/app/assets/makers/`, and the next build draws them.
 
+## Releases
+
+A version tag makes a release. GitHub builds the app for Macs with Apple silicon
+and with Intel and opens it, signs it and has Apple check it, opens it once more,
+and publishes `Stocrates.dmg` with the words of the tag.
+
+1.  Raise `version` in `Cargo.toml`, run `cargo check` so that `Cargo.lock`
+    follows, and push both to `main`.
+2.  Tag the newest commit of `main` with what is new, and push the tag:
+
+    ```sh
+    git tag -m "What is new" v0.2.0
+    git push origin v0.2.0
+    ```
+
+The run stops when the tag is not the version, when the tests have not passed on
+that commit of `main`, or when the app does not start. If GitHub was at fault, as
+when it had no Mac to give for a quarter of an hour, run the failed jobs again.
+After a fix of your own, take the tag away and make it anew:
+
+```sh
+git push --delete origin v0.2.0
+git tag -d v0.2.0
+```
+
+A change of the packaging is built and tried in its pull request, where the disk
+image and pictures of it can be downloaded. `sh scripts/make-dmg.sh` makes the
+image on your own Mac. Other Macs do not trust that one, since it is not signed.
+
+Signing is set up once, by the holder of a paid Apple developer account. It takes
+Xcode, GitHub's `gh`, and two files:
+
+*   The certificate. In Xcode open Settings, Accounts, your team, Manage
+    Certificates, and add a **Developer ID Application**. Then Control-click it,
+    choose Export Certificate and give it a password.
+*   The key for Apple's check. In App Store Connect open Users and Access,
+    Integrations, App Store Connect API. The first time, press Request Access.
+    Under Team Keys generate a key with the role Developer. It can be downloaded
+    only once. The issuer id is on the same page.
+
+`sh scripts/signing-secrets.sh <certificate.p12> <AuthKey_….p8>` tries both and
+gives them to GitHub as secrets of the organization. The password that opens the
+certificate goes into the environment `release` of the repository, which only a
+version tag can use. For another app of the organization, run it again with the
+name of that repository at the end.
+
 ## Not yet checked
 
 *   The rule for a day that has not finished has only been seen with the market
@@ -524,4 +570,8 @@ makers are trademarks and are not in this repository. If you may use them, put
     agreed.
 *   The plugin was installed with both real programs in settings folders made
     for the test. A Claude session has used it. No Codex session has.
-*   It has been built on macOS 26 with Apple silicon, and nowhere else.
+*   It has been built and used on macOS 26 with Apple silicon, and nowhere else.
+    The program for Macs with Intel is built and started once for each release,
+    on a Mac with Apple silicon.
+*   No release has been signed yet. The steps were tried with a made-up
+    certificate, and with a stand-in for Apple's service.
