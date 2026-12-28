@@ -765,7 +765,12 @@ impl Stocks {
                 ));
             }
         }
-        match (&self.drawn, self.chart_trouble) {
+        // Without a quote nobody can ask for the chart of a market that stands for
+        // the symbol, so what kept the quote away is said.
+        let trouble = self
+            .chart_trouble
+            .or(self.trouble.filter(|_| quote.is_none()));
+        match (&self.drawn, trouble) {
             (Some(drawn), _) if drawn.chart.points.len() > 1 => canvas(Plot {
                 chart: &drawn.chart,
                 cache: &drawn.cache,

@@ -425,7 +425,7 @@ impl<P: PriceSource> Desk<P> {
 
     /// A symbol's daily closes with payouts counted in, from memory when it was
     /// asked for before.
-    async fn series(&self, symbol: &str, from: Date) -> Result<Series, String> {
+    async fn series(&self, symbol: &str, from: Date) -> Result<Series, PriceFailure> {
         let key = (symbol.to_string(), from);
         let mut kept = self.kept.lock().await;
         if let Some(series) = kept.get(&key) {
@@ -439,8 +439,7 @@ impl<P: PriceSource> Desk<P> {
         {
             got = source.history(&second, from, today).await;
         }
-        let history = got.map_err(|failure| sentence(symbol, &failure.failure()))?;
-        let series = Series::of(symbol, &history);
+        let series = Series::of(symbol, &got?);
         kept.insert(key, series.clone());
         Ok(series)
     }
@@ -461,8 +460,11 @@ impl<P: PriceSource> Desk<P> {
             } else if has_ticker(symbol) && parts.len() < LARGEST {
                 match self.series(symbol, from).await {
                     Ok(series) => parts.push((weight, Some(series))),
+                    // Every other holding would get the same answer.
+                    Err(failure) if failure.stops_the_look() => {
+                        return Err(sentence(symbol, &failure.failure()));
+                    }
                     // One that has no history is left out, and said so.
-                    Err(why) if why.contains("could not be reached") => return Err(why),
                     Err(_) => {}
                 }
             }
@@ -482,7 +484,10 @@ impl<P: PriceSource> Desk<P> {
             );
             return Ok((series, Some(note)));
         }
-        Ok((self.series(&symbol.to_uppercase(), from).await?, None))
+        let symbol = symbol.to_uppercase();
+        let series = self.series(&symbol, from).await;
+        let series = series.map_err(|failure| sentence(&symbol, &failure.failure()))?;
+        Ok((series, None))
     }
 
     async fn history(&self, symbol: &str, span: Span) -> Result<String, String> {
