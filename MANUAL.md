@@ -439,9 +439,9 @@ makers are trademarks and are not in this repository. If you may use them, put
 
 *   The rule for a day that has not finished has only been seen with the market
     closed. It needs a look during a trading session.
-*   Overnight prices have not been seen arriving. The night's line on a chart
-    holds only the minutes the app was open, because Yahoo gives no history of
-    the night.
+*   Overnight prices arrive, but the window has not been watched through a
+    night. The night's line on a chart holds only the minutes the app was open,
+    because Yahoo gives no history of the night.
 *   The Watchlist's search, the pointer on its chart and its shortcuts have not
     been used by a person.
 *   The switch of the Watchlist's prices has not been seen with the exchanges

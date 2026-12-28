@@ -7,18 +7,18 @@ mod view;
 pub use view::formatted;
 
 use super::Message as Window;
+use super::ai;
 use super::ai::common::{About, desk};
-use super::ai::{self, Who};
 use super::menu::{self, Entry as Item};
 use iced::widget::{markdown, text_editor};
 use iced::{Task, task};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
-use stocrates_ai::PERSON;
 use stocrates_ai::ask::briefing::briefing;
 use stocrates_ai::ask::skills::Skills;
 use stocrates_ai::chat::{self, Ask, Said, Setup};
 use stocrates_ai::chats::{self, By, Conversation, End, Entry};
+use stocrates_ai::{PERSON, Tool};
 use stocrates_core::{Failure, Paths, dates};
 use time::OffsetDateTime;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -68,9 +68,11 @@ fn say(message: Message) -> Window {
 struct Session {
     /// Its number. What an older one still says is dropped.
     run: u64,
-    who: Who,
-    /// What it was told of the day and of the skills. When that changes, the
-    /// next question starts another one.
+    /// The program and its login. An account that signs in again gets another
+    /// folder, and the program that runs still has the old login.
+    tool: Tool,
+    /// What it was told of the day and of the skills. When that or the login
+    /// changes, the next question starts another one.
     told: String,
     ask: UnboundedSender<Ask>,
     /// The program ends with this.
@@ -258,7 +260,7 @@ impl Chat {
         let goes_on = talk
             .session
             .as_ref()
-            .is_some_and(|s| s.who == who && s.told == told);
+            .is_some_and(|s| s.tool == tool && s.told == told);
         let mut started = Task::none();
         if !goes_on {
             self.run += 1;
@@ -273,13 +275,13 @@ impl Chat {
                 ..Setup::default()
             };
             let (ask, asks) = unbounded_channel();
-            let (task, handle) = Task::stream(chat::open(tool, setup, asks))
+            let (task, handle) = Task::stream(chat::open(tool.clone(), setup, asks))
                 .map(move |said| say(Message::Heard(run, said)))
                 .abortable();
             started = task;
             talk.session = Some(Session {
                 run,
-                who: who.clone(),
+                tool,
                 told,
                 ask,
                 _handle: handle.abort_on_drop(),
@@ -304,7 +306,7 @@ impl Chat {
         let Some((portfolio, talk)) = talk else {
             return Task::none();
         };
-        let provider = talk.session.as_ref().map(|s| s.who.provider);
+        let provider = talk.session.as_ref().map(|s| s.tool.provider());
         if !talk.busy() || !talk.take(said) {
             return Task::none();
         }
@@ -468,7 +470,7 @@ impl Chat {
 #[cfg(test)]
 mod tests {
     use super::super::ai::Ai;
-    use super::super::ai::tests::signed_in as ai;
+    use super::super::ai::tests::{add, sign_in_again, signed_in as ai};
     use super::*;
     use stocrates_ai::Provider;
     use stocrates_ai::chat::Step;
@@ -559,20 +561,39 @@ mod tests {
         assert_eq!(chat.entries("theirs")[1].text, "B");
     }
 
+    /// Asks a question that is answered, and gives how many programs were
+    /// started for it.
+    fn ask(chat: &mut Chat, ai: &Ai, run: u64) -> usize {
+        let mine = about(ai, "mine");
+        let started = chat
+            .update(Message::Suggest("Again?".to_string()), mine)
+            .units();
+        let _ = chat.update(Message::Heard(run, words("Yes.")), mine);
+        let _ = chat.update(Message::Heard(run, Said::Done), mine);
+        started
+    }
+
+    #[test]
+    fn an_account_that_signed_in_again_answers_with_its_new_login() {
+        let root = tempfile::tempdir().unwrap();
+        let mut ai = ai(&root, &[Provider::Claude]);
+        let kim = add(&mut ai, Provider::Claude, "kim@example.com");
+        let _ = ai.update(ai::Message::Choose(kim.clone()));
+        let mut chat = chat(&root);
+        assert_eq!(ask(&mut chat, &ai, 1), 1);
+        assert_eq!(ask(&mut chat, &ai, 1), 0);
+        // The program that runs has the login that was deleted.
+        sign_in_again(&mut ai, &kim, "kim@example.com");
+        assert_eq!(ask(&mut chat, &ai, 2), 1);
+        assert_eq!(ask(&mut chat, &ai, 2), 0);
+        assert_eq!(chat.entries("mine").len(), 8);
+    }
+
     #[test]
     fn another_program_or_another_set_of_skills_takes_over_from_the_next_question() {
         let root = tempfile::tempdir().unwrap();
         let mut ai = ai(&root, &[Provider::Claude, Provider::Codex]);
         let mut chat = chat(&root);
-        let ask = |chat: &mut Chat, ai: &Ai, run: u64| {
-            let mine = about(ai, "mine");
-            let started = chat
-                .update(Message::Suggest("Again?".to_string()), mine)
-                .units();
-            let _ = chat.update(Message::Heard(run, words("Yes.")), mine);
-            let _ = chat.update(Message::Heard(run, Said::Done), mine);
-            started
-        };
         assert_eq!(ask(&mut chat, &ai, 1), 1);
         assert_eq!(chat.entries("mine")[1].by, By::Program(Provider::Claude));
         let _ = ai.update(ai::Message::With(Provider::Codex));

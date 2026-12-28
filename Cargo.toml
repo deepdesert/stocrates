@@ -15,7 +15,7 @@ publish = false
 stocrates-core = { path = "crates/core" }
 stocrates-sources = { path = "crates/sources" }
 stocrates-ai = { path = "crates/ai" }
-mentat = { git = "https://github.com/deepdesert/crates", tag = "mentat-v0.2.0" }
+mentat = { git = "https://github.com/deepdesert/crates", tag = "mentat-v0.2.1" }
 icing = { git = "https://github.com/deepdesert/crates", tag = "icing-v0.1.0", features = ["menu"] }
 iced = { version = "0.14", features = ["tokio", "canvas", "svg", "markdown"] }
 # For the tests only: it presses the buttons of a view without a window.

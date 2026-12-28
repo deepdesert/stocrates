@@ -912,11 +912,18 @@ pub(super) mod tests {
     }
 
     /// Signs in to a new account and gives whose login it is.
-    fn add(ai: &mut Ai, provider: Provider, email: &str) -> Who {
+    pub(in super::super) fn add(ai: &mut Ai, provider: Provider, email: &str) -> Who {
         assert_eq!(ai.update(Message::Add(provider)).units(), 1);
         let run = ai.run;
         let _ = ai.update(Message::Step(run, Step::Done(login(email))));
         Who::account(provider, &ai.accounts.accounts.last().unwrap().id)
+    }
+
+    /// Signs in to an account anew, which gives it another folder.
+    pub(in super::super) fn sign_in_again(ai: &mut Ai, who: &Who, email: &str) {
+        let _ = ai.update(Message::Again(who.account.clone().unwrap()));
+        let run = ai.run;
+        let _ = ai.update(Message::Step(run, Step::Done(login(email))));
     }
 
     fn words(ai: &Ai) -> &str {
