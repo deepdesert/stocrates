@@ -4,6 +4,10 @@
 
 # Stocrates
 
+[![Tests](https://github.com/deepdesert/stocrates/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/deepdesert/stocrates/actions/workflows/tests.yml?query=branch%3Amain)
+[![Coverage](https://codecov.io/gh/deepdesert/stocrates/branch/main/graph/badge.svg)](https://codecov.io/gh/deepdesert/stocrates)
+[![Website](https://github.com/deepdesert/stocrates/actions/workflows/pages/pages-build-deployment/badge.svg)](https://stocrates.dev)
+
 The unexamined portfolio is not worth holding.
 
 Socrates got people to see things by asking questions. Stocrates does it with
