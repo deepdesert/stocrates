@@ -506,8 +506,9 @@ and publishes `Stocrates.dmg` with the words of the tag.
     ```
 
 The run stops when the tag is not the version, when the tests have not passed on
-that commit of `main`, or when the app does not start. If GitHub was at fault, run
-the failed jobs again. After a fix of your own, take the tag away and make it anew:
+that commit of `main`, or when the app does not start. If GitHub was at fault, as
+when it had no Mac to give for a quarter of an hour, run the failed jobs again.
+After a fix of your own, take the tag away and make it anew:
 
 ```sh
 git push --delete origin v0.2.0
