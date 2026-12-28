@@ -455,9 +455,10 @@ cargo fmt --all --check
 ```
 
 The tests use made-up files under `crates/core/tests/fixtures/`, stored prices
-and made-up AI programs. None touches the network. Those in
-`crates/app/tests/presses.rs` press the buttons of the real view without a
-window.
+and made-up AI programs. None touches the network: where a test needs a service,
+a small one on your own Mac plays its part. Those in `crates/app/tests/presses/`
+press the buttons of the real view without a window, read what it says, and look
+at the colors it is drawn in.
 
 Six example programs help when checking by hand:
 

@@ -423,4 +423,71 @@ mod tests {
         assert_eq!(keys.read(DataSource::Tiingo), None);
         assert_eq!(Sources::load(&paths).key_saved(DataSource::Tiingo), None);
     }
+
+    #[tokio::test]
+    async fn the_watchlists_questions_all_go_to_yahoo() {
+        let root = tempfile::tempdir().unwrap();
+        let sample = SampleMarket::default();
+        let market = Market::with(Arc::new(sample), &paths(&root));
+        let symbol = || "SMPC".to_string();
+        let chart = market.chart(symbol(), Range::Year).await.unwrap();
+        assert_eq!(chart, sample.chart(symbol(), Range::Year).await.unwrap());
+        let facts = market.facts(symbol()).await.unwrap();
+        assert_eq!(facts, sample.facts(symbol()).await.unwrap());
+        let fund = "SMPF".to_string();
+        assert_eq!(market.follows(fund).await.unwrap().as_deref(), Some("^SMP"));
+        assert_eq!(market.find("chip".to_string()).await.unwrap().len(), 1);
+        assert_eq!(
+            (market.now(), market.well_known()),
+            (sample.now(), sample.well_known())
+        );
+        assert!(market.live(vec![symbol()]).next().await.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_source_is_checked_by_itself() {
+        let root = tempfile::tempdir().unwrap();
+        with_key(&root);
+        let hello = r#"{"message": "You successfully sent a request"}"#;
+        let made_up = MadeUp::start(vec![(200, hello.into())]).await;
+        let closes = closes(&root, &made_up.host);
+        assert_eq!(closes.check(DataSource::Tiingo, TO).await, Ok(None));
+        assert_eq!(closes.yahoo().requests(), 0);
+        let known = closes.well_known().to_string();
+        assert_eq!(known, closes.yahoo().well_known());
+        // Yahoo is asked for a symbol that everybody knows, and says its last day.
+        let last = closes.check(DataSource::Yahoo, TO).await;
+        assert_eq!(last, Ok(Some(date!(2026 - 01 - 02))));
+        // A key that is said to be there and is gone is one that does not work.
+        Keys::of(&Settings::default(), &paths(&root))
+            .remove(DataSource::Tiingo)
+            .unwrap();
+        let fresh = self::closes(&root, &made_up.host);
+        let none = fresh.check(DataSource::Tiingo, TO).await;
+        assert_eq!(none, Err(PriceFailure::KeyRefused));
+        let none = fresh.history("NOTTHERE", FROM, TO).await.unwrap_err();
+        assert_eq!(none, PriceFailure::NotFound);
+    }
+
+    #[tokio::test]
+    async fn a_share_class_is_asked_for_in_both_spellings() {
+        let root = tempfile::tempdir().unwrap();
+        let stored = root.path().join("stored");
+        std::fs::create_dir_all(&stored).unwrap();
+        let file = "date,close,adj_close\n2026-01-02,10,10\n";
+        std::fs::write(stored.join("SMP-B.csv"), file).unwrap();
+        let (paths, settings) = (paths(&root), Settings::default());
+        let tiingo = Tiingo::at("http://127.0.0.1:9", &settings, &paths).unwrap();
+        let closes = Closes::with(ReplayPrices::new(stored), tiingo, &settings, &paths);
+        assert!(closes.history("SMP/B", FROM, TO).await.is_ok());
+        assert_eq!(closes.yahoo().requests(), 2);
+    }
+
+    #[test]
+    fn the_live_sources_take_the_apps_settings() {
+        let root = tempfile::tempdir().unwrap();
+        let (paths, settings) = (paths(&root), Settings::default());
+        assert!(Closes::new(&settings, &paths).is_ok());
+        assert!(Market::new(&settings, &paths).is_ok());
+    }
 }

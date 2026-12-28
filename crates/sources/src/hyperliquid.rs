@@ -43,6 +43,10 @@ pub struct Hyperliquid {
 
 impl Hyperliquid {
     pub fn new(settings: &Settings) -> Result<Self, Failure> {
+        Self::on(hypercore::mainnet(), settings)
+    }
+
+    fn on(client: HttpClient, settings: &Settings) -> Result<Self, Failure> {
         stream::one_library();
         let http = reqwest::Client::builder()
             .user_agent(concat!("stocrates/", env!("CARGO_PKG_VERSION")))
@@ -50,7 +54,7 @@ impl Hyperliquid {
             .build()
             .map_err(|_| Failure::prices_network())?;
         Ok(Self {
-            client: Arc::new(hypercore::mainnet().with_http_client(http)),
+            client: Arc::new(client.with_http_client(http)),
             kinds: Arc::default(),
         })
     }
@@ -234,7 +238,7 @@ impl PerpSource for Hyperliquid {
         Box::pin(futures_util::stream::unfold(start, |line| async move {
             let mut up = match line {
                 Line::Up(up) => up,
-                Line::Down(client, coins) => Box::new(Up::new(&client, coins)),
+                Line::Down(client, coins) => Box::new(Up::new(client.websocket(), coins)),
             };
             let said = up.next().await?;
             Some((said, Line::Up(up)))
@@ -258,8 +262,7 @@ struct Up {
 }
 
 impl Up {
-    fn new(client: &HttpClient, coins: Vec<String>) -> Self {
-        let socket = client.websocket();
+    fn new(socket: WebSocket, coins: Vec<String>) -> Self {
         for coin in coins {
             socket.subscribe(Subscription::ActiveAssetCtx { coin });
         }
@@ -298,7 +301,10 @@ impl Up {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tiingo::tests::MadeUp;
+    use futures_util::SinkExt;
     use time::macros::datetime;
+    use tokio_tungstenite::tungstenite::Message;
 
     #[test]
     fn only_markets_about_shares_and_known_indexes_are_shown() {
@@ -371,5 +377,146 @@ mod tests {
         assert_eq!(said("anything else"), PriceFailure::Network);
         let unreadable = serde_json::from_str::<u32>("x").unwrap_err();
         assert_eq!(class_of(&unreadable), PriceFailure::Unreadable);
+    }
+
+    const STATE: &str = r#"{"funding":"0.0000125","openInterest":"1000.5","prevDayPx":"140.0",
+        "dayNtlVlm":"2500000.0","premium":"0.0001","oraclePx":"141.0","markPx":"141.2",
+        "midPx":"141.1","impactPxs":["141.0","141.3"],"dayBaseVlm":"17000.0"}"#;
+
+    /// A made-up exchange with a share, a market about crude oil and one that is
+    /// closed for good.
+    async fn exchange() -> MadeUp {
+        MadeUp::by(|asked| {
+            let market = |name: &str, gone: bool| {
+                format!(
+                    r#"{{"name":"{name}","szDecimals":2,"maxLeverage":10,"marginTableId":1,"isDelisted":{gone}}}"#
+                )
+            };
+            let body = if asked.contains("metaAndAssetCtxs") {
+                format!(
+                    r#"[{{"universe":[{},{},{}],"marginTables":[],"collateralToken":0}},[{STATE},{STATE},{STATE}]]"#,
+                    market("xyz:SAMPLEA", false),
+                    market("xyz:CL", false),
+                    market("xyz:OLD", true),
+                )
+            } else if asked.contains("perpCategories") {
+                r#"[["xyz:SAMPLEA","stocks"],["xyz:CL","commodities"],["xyz:OLD","stocks"]]"#.into()
+            } else if asked.contains("candleSnapshot") {
+                let candle = |at: u64, high: &str, low: &str, close: &str| {
+                    format!(
+                        r#"{{"t":{at},"T":{},"s":"xyz:SAMPLEA","i":"5m","o":"140","h":"{high}","l":"{low}","c":"{close}","v":"10","n":3}}"#,
+                        at + 299_999
+                    )
+                };
+                format!(
+                    "[{},{}]",
+                    candle(1_767_387_600_000, "142", "139.5", "141"),
+                    candle(1_767_387_900_000, "143", "140", "142.5")
+                )
+            } else {
+                return (404, String::new());
+            };
+            (200, body)
+        })
+        .await
+    }
+
+    fn at(made_up: &MadeUp) -> Hyperliquid {
+        let client = hypercore::mainnet().with_url(made_up.host.parse().unwrap());
+        Hyperliquid::on(client, &Settings::default()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_markets_about_shares_are_listed_with_what_they_say() {
+        let made_up = exchange().await;
+        let source = at(&made_up);
+        let markets = source.markets().await.unwrap();
+        assert_eq!(markets.len(), 1);
+        assert_eq!(
+            (markets[0].coin.as_str(), markets[0].of.as_str()),
+            ("xyz:SAMPLEA", "SAMPLEA")
+        );
+        assert_eq!(markets[0].state.price, 141.2);
+        // What each market is about is asked once.
+        assert_eq!(made_up.asked().len(), 2);
+        source.markets().await.unwrap();
+        assert_eq!(made_up.asked().len(), 3);
+        assert!(made_up.asked()[0].contains(r#""dex":"xyz""#));
+    }
+
+    #[tokio::test]
+    async fn a_markets_past_is_read_from_its_candles() {
+        let made_up = exchange().await;
+        let history = at(&made_up)
+            .history("xyz:SAMPLEA".to_string(), Range::Day)
+            .await
+            .unwrap();
+        let points: Vec<_> = history
+            .points
+            .iter()
+            .map(|p| (p.at, p.price, p.hours))
+            .collect();
+        assert_eq!(
+            points,
+            [
+                (1_767_387_600, 141.0, Hours::Simulated),
+                (1_767_387_900, 142.5, Hours::Simulated)
+            ]
+        );
+        assert_eq!((history.high, history.low), (Some(143.0), Some(139.5)));
+        assert!(made_up.asked()[0].contains(r#""interval":"5m""#));
+    }
+
+    #[tokio::test]
+    async fn what_the_exchange_refuses_has_its_class() {
+        for (status, body, class) in [
+            (429, "", PriceFailure::RateLimited),
+            (200, "<html>", PriceFailure::Unreadable),
+        ] {
+            let made_up = MadeUp::by(move |_| (status, body.to_string())).await;
+            let answer = at(&made_up).markets().await;
+            assert_eq!(answer.unwrap_err(), class, "{status}");
+        }
+        let gone = hypercore::mainnet().with_url("http://127.0.0.1:9".parse().unwrap());
+        let gone = Hyperliquid::on(gone, &Settings::default()).unwrap();
+        let answer = gone.history("xyz:SAMPLEA".to_string(), Range::Day).await;
+        assert_eq!(answer.unwrap_err(), PriceFailure::Network);
+    }
+
+    #[tokio::test]
+    async fn what_changed_is_told_once_a_second() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = format!("http://{}", server.local_addr().unwrap());
+        let (heard, mut asked) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let (line, _) = server.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(line).await.unwrap();
+            while let Some(Ok(Message::Text(text))) = socket.next().await {
+                heard.send(text.to_string()).unwrap();
+                for price in ["141.2", "141.9", "142.9"] {
+                    let state = STATE.replace("141.2", price);
+                    let said = format!(
+                        r#"{{"channel":"activeAssetCtx","data":{{"coin":"xyz:SAMPLEA","ctx":{state}}}}}"#
+                    );
+                    socket.send(Message::text(said)).await.unwrap();
+                }
+            }
+        });
+        let client = hypercore::mainnet().with_url(host.parse().unwrap());
+        let coins = vec!["xyz:SAMPLEA".to_string()];
+        let mut up = Up::new(client.websocket_no_tls(), coins);
+        assert!(matches!(up.next().await, Some(PerpFeed::Connected)));
+        // Three prices come at once. The first can be told by itself, and what
+        // comes within the same second is one word, with the newest of them.
+        let mut told = Vec::new();
+        while told.last() != Some(&142.9) {
+            let Some(PerpFeed::States(states)) = up.next().await else {
+                panic!("no states");
+            };
+            assert_eq!(states.len(), 1);
+            told.push(states[0].1.price);
+        }
+        assert!(told.len() <= 2, "{told:?}");
+        assert!(asked.recv().await.unwrap().contains("xyz:SAMPLEA"));
     }
 }

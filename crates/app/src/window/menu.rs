@@ -158,4 +158,36 @@ mod tests {
             assert!(message_of(other).is_none(), "{other}");
         }
     }
+
+    #[test]
+    fn every_verb_of_a_menu_asks_for_something_with_its_word() {
+        let verbs = [
+            "account-name",
+            "account-again",
+            "account-remove",
+            "chat",
+            "chat-delete",
+            "skill-show",
+            "skill-try",
+            "skill-copy",
+            "skill-edit",
+            "skill-reveal",
+            "skill-remove",
+            "show",
+            "watch",
+            "unwatch",
+            "page",
+            "copy",
+            "top",
+            "up",
+            "down",
+        ];
+        for verb in verbs {
+            let message = message_of(&format!("{verb} a-word"));
+            let message = message.unwrap_or_else(|| panic!("{verb} asks for nothing"));
+            // Which chat to delete is the one on screen, whatever the word says.
+            let says = format!("{message:?}").contains("a-word");
+            assert_eq!(says, verb != "chat-delete", "{verb}: {message:?}");
+        }
+    }
 }

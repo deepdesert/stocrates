@@ -1,19 +1,37 @@
 //! Presses on the real view, by the words on its buttons and without a window.
 //! They check what the parts do together: that a press reaches the button it
 //! is meant for, through whatever lies over it.
+//!
+//! Nothing here opens another program, a page or one of the system's dialogs,
+//! and nothing is asked of the network.
+
+mod asking;
+mod drawn;
+mod importing;
+mod keys;
+mod logins;
+mod looks;
+mod pages;
+mod table;
+mod watchlist;
 
 use iced_test::Simulator;
-use iced_test::core::{Point, Settings as Look};
+use iced_test::core::{Point, Rectangle, Settings as Look};
+use iced_test::futures::futures::StreamExt;
+use iced_test::runtime::{Action, clipboard, task};
+use iced_test::selector::Candidate;
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use stocrates::window::ai::{self, Who};
 use stocrates::window::holdings::Filter;
 use stocrates::window::settings::Section;
-use stocrates::window::{App, Message, Pane, chat, insights, skills, sources};
+use stocrates::window::{App, Message, Pane, chat, insights, skills, sources, stocks};
 use stocrates_ai::chat::{Said as Heard, Step};
 use stocrates_ai::insights::{Came, Insights};
 use stocrates_ai::usage::{Limit, Usage};
 use stocrates_ai::{Login, Look as Said, Provider};
+use stocrates_core::market::MarketSource;
 use stocrates_core::market::sample::{SampleMarket, SamplePerps};
 use stocrates_core::model::AccountType;
 use stocrates_core::prices::replay::ReplayPrices;
@@ -28,19 +46,68 @@ const CODEX: &str = "7%";
 /// The right end of the bar while nothing is imported.
 const NOTHING: &str = "No order is placed and no brokerage is connected.";
 
-fn a_day() -> Date {
+pub fn a_day() -> Date {
     date!(2026 - 01 - 03)
 }
 
 /// The app with no holdings, on a folder of its own. Its two AI programs are
 /// never run: the tests drop the tasks and give the answers themselves.
-fn app(folder: &Path) -> App<ReplayPrices> {
+pub fn app(folder: &Path) -> App<ReplayPrices> {
     app_with(folder, &[])
 }
 
 /// The same with the made-up holdings of these files and their figures.
-fn app_with(folder: &Path, files: &[&str]) -> App<ReplayPrices> {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures");
+pub fn app_with(folder: &Path, files: &[&str]) -> App<ReplayPrices> {
+    app_on(folder, files, fixtures().join("prices")).0
+}
+
+/// The folder of the made-up files.
+pub fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures")
+}
+
+/// The same with the prices of a folder of one's own, and with the engine, whose
+/// source of prices can be made to fail.
+pub fn app_on(
+    folder: &Path,
+    files: &[&str],
+    prices: PathBuf,
+) -> (App<ReplayPrices>, Arc<Engine<ReplayPrices>>) {
+    app_at(folder, files, prices, a_day)
+}
+
+/// The same on another day.
+pub fn app_at(
+    folder: &Path,
+    files: &[&str],
+    prices: PathBuf,
+    day: fn() -> Date,
+) -> (App<ReplayPrices>, Arc<Engine<ReplayPrices>>) {
+    let engine = Arc::new(engine_at(folder, files, prices, day));
+    let app = app_of(
+        &engine,
+        SampleMarket::default(),
+        SamplePerps::default(),
+        day,
+    );
+    (app, engine)
+}
+
+pub fn app_of(
+    engine: &Arc<Engine<ReplayPrices>>,
+    market: impl MarketSource,
+    perps: SamplePerps,
+    day: fn() -> Date,
+) -> App<ReplayPrices> {
+    App::boot(engine.clone(), Arc::new(market), Arc::new(perps), day).0
+}
+
+pub fn engine_at(
+    folder: &Path,
+    files: &[&str],
+    prices: PathBuf,
+    day: fn() -> Date,
+) -> Engine<ReplayPrices> {
     let programs = [Provider::Claude, Provider::Codex];
     let settings = Settings {
         ai_programs: Some(
@@ -52,28 +119,62 @@ fn app_with(folder: &Path, files: &[&str]) -> App<ReplayPrices> {
     };
     let engine = Engine::new(
         Paths::under(folder),
-        ReplayPrices::new(fixtures.join("prices")),
+        ReplayPrices::new(prices),
         settings,
-        a_day(),
+        day(),
         std::time::Duration::from_secs(300),
     );
     if !files.is_empty() {
-        let files: Vec<PathBuf> = files.iter().map(|name| fixtures.join(name)).collect();
+        // A file by its full path is one from elsewhere.
+        let files: Vec<PathBuf> = files.iter().map(|name| fixtures().join(name)).collect();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
             engine.import_files(&files, true, None).await.unwrap();
             engine.show_figures(false, None).await.unwrap();
         });
     }
-    let (market, perps) = (SampleMarket::default(), SamplePerps::default());
-    let (app, _) = App::boot(Arc::new(engine), Arc::new(market), Arc::new(perps), a_day);
-    app
+    engine
+}
+
+/// A copy of a folder of made-up prices with one thing in it changed.
+pub fn prices_with(folder: &Path, from: &Path, file: &str, old: &str, new: &str) -> PathBuf {
+    let to = folder.join("made_up_prices");
+    std::fs::create_dir_all(&to).unwrap();
+    for one in std::fs::read_dir(from).unwrap().flatten() {
+        let there = to.join(one.file_name());
+        if !there.exists() {
+            std::fs::copy(one.path(), there).unwrap();
+        }
+    }
+    let file = to.join(file);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains(old), "{old}");
+    std::fs::write(&file, text.replace(old, new)).unwrap();
+    to
+}
+
+/// The day after the last prices of the made-up portfolio of the pictures.
+pub fn olympus_day() -> Date {
+    date!(2026 - 12 - 26)
+}
+
+/// That portfolio: its folder and its files.
+pub fn olympus() -> (PathBuf, Vec<PathBuf>) {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/olympus");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)
+        .unwrap()
+        .flatten()
+        .map(|file| file.path())
+        .filter(|path| path.extension().is_some_and(|x| x == "csv"))
+        .collect();
+    files.sort();
+    (folder, files)
 }
 
 const HISTORY: &str = "Sample_Account_Two_XXX456_Transactions_20260102-132315.csv";
 
 /// Presses the triangle in front of a holding.
-fn turn(app: &mut App<ReplayPrices>, symbol: &str) {
+pub fn turn(app: &mut App<ReplayPrices>, symbol: &str) {
     let found = view(app, 1280.0).find(symbol).unwrap();
     let bounds = found.visible_bounds().unwrap();
     press_at(app, bounds.x - 8.0, bounds.center_y());
@@ -194,12 +295,12 @@ fn the_sheet_says_what_became_of_each_file_and_saves_only_what_can_be_used() {
 }
 
 /// Has a program say who is signed in outside the app.
-fn says(app: &mut App<ReplayPrices>, provider: Provider, look: Said) {
+pub fn says(app: &mut App<ReplayPrices>, provider: Provider, look: Said) {
     let looked = ai::Message::Looked(Who::outside(provider), Some(look));
     let _ = app.update(Message::Ai(looked));
 }
 
-fn login(plan: &str, limits: Vec<Limit>) -> Said {
+pub fn login(plan: &str, limits: Vec<Limit>) -> Said {
     Said {
         login: Login {
             signed_in: true,
@@ -211,7 +312,7 @@ fn login(plan: &str, limits: Vec<Limit>) -> Said {
     }
 }
 
-fn limit(name: &str, used: f64) -> Limit {
+pub fn limit(name: &str, used: f64) -> Limit {
     Limit {
         name: name.to_string(),
         used,
@@ -221,7 +322,7 @@ fn limit(name: &str, used: f64) -> Limit {
     }
 }
 
-fn claude() -> Said {
+pub fn claude() -> Said {
     let in_time = OffsetDateTime::now_utc() + Duration::minutes(42 * 60 + 30);
     let weekly = Limit {
         resets_at: Some(in_time),
@@ -234,24 +335,24 @@ fn claude() -> Said {
     login("Ultra", vec![weekly, model])
 }
 
-fn codex() -> Said {
+pub fn codex() -> Said {
     login("Pro Lite", vec![limit("Weekly", 7.0)])
 }
 
 /// The app with somebody signed in to both programs.
-fn signed_in(folder: &Path) -> App<ReplayPrices> {
+pub fn signed_in(folder: &Path) -> App<ReplayPrices> {
     let mut app = app(folder);
     says(&mut app, Provider::Claude, claude());
     says(&mut app, Provider::Codex, codex());
     app
 }
 
-fn view(app: &App<ReplayPrices>, width: f32) -> Simulator<'_, Message> {
+pub fn view(app: &App<ReplayPrices>, width: f32) -> Simulator<'_, Message> {
     Simulator::with_size(Look::default(), (width, 900.0), app.view())
 }
 
 /// Does something with the view, and gives the app what comes of it.
-fn with(app: &mut App<ReplayPrices>, act: impl FnOnce(&mut Simulator<'_, Message>)) {
+pub fn with(app: &mut App<ReplayPrices>, act: impl FnOnce(&mut Simulator<'_, Message>)) {
     let messages: Vec<Message> = {
         let mut view = view(app, 1280.0);
         act(&mut view);
@@ -262,22 +363,91 @@ fn with(app: &mut App<ReplayPrices>, act: impl FnOnce(&mut Simulator<'_, Message
     }
 }
 
-fn press(app: &mut App<ReplayPrices>, words: &str) {
+pub fn press(app: &mut App<ReplayPrices>, words: &str) {
     with(app, |view| {
         view.click(words)
             .unwrap_or_else(|e| panic!("{words}: {e:?}"));
     });
 }
 
-fn press_at(app: &mut App<ReplayPrices>, x: f32, y: f32) {
+pub fn press_at(app: &mut App<ReplayPrices>, x: f32, y: f32) {
     with(app, |view| {
         view.point_at(Point::new(x, y));
         let _ = view.simulate(iced_test::simulator::click());
     });
 }
 
-fn shows(app: &App<ReplayPrices>, words: &str) -> bool {
+pub fn shows(app: &App<ReplayPrices>, words: &str) -> bool {
     view(app, 1280.0).find(words).is_ok()
+}
+
+/// Presses the words and does everything that follows from it.
+pub fn follow(app: &mut App<ReplayPrices>, words: &str) {
+    let messages: Vec<Message> = {
+        let mut view = view(app, 1280.0);
+        view.click(words)
+            .unwrap_or_else(|e| panic!("{words}: {e:?}"));
+        view.into_messages().collect()
+    };
+    for message in messages {
+        run(app, message);
+    }
+}
+
+/// All words on screen, a line for each text, in the order they are drawn.
+pub fn reads(app: &App<ReplayPrices>) -> String {
+    reads_at(app, 1280.0)
+}
+
+pub fn reads_at(app: &App<ReplayPrices>, width: f32) -> String {
+    let mut all = String::new();
+    let _ = view(app, width).find(|candidate: Candidate<'_>| {
+        let content = match candidate {
+            Candidate::Text {
+                content,
+                visible_bounds: Some(_),
+                ..
+            } => content,
+            Candidate::TextInput { state, .. } => state.text(),
+            _ => return None::<()>,
+        };
+        all.push_str(content);
+        all.push('\n');
+        None
+    });
+    all
+}
+
+/// Where some words stand on screen.
+pub fn place(app: &App<ReplayPrices>, words: &str) -> Rectangle {
+    let found = view(app, 1280.0).find(words);
+    let found = found.unwrap_or_else(|e| panic!("{words}: {e:?}\n{}", reads(app)));
+    found.visible_bounds().unwrap()
+}
+
+/// Does what a message asks for and everything that follows from it, as the
+/// running app does. Gives what was put on the clipboard last.
+pub fn run(app: &mut App<ReplayPrices>, message: Message) -> Option<String> {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut copied = None;
+    let mut waiting = VecDeque::from([message]);
+    while let Some(message) = waiting.pop_front() {
+        let Some(mut done) = task::into_stream(app.update(message)) else {
+            continue;
+        };
+        runtime.block_on(async {
+            while let Some(action) = done.next().await {
+                match action {
+                    Action::Output(message) => waiting.push_back(message),
+                    Action::Clipboard(clipboard::Action::Write { contents, .. }) => {
+                        copied = Some(contents);
+                    }
+                    _ => {}
+                }
+            }
+        });
+    }
+    copied
 }
 
 #[test]
@@ -423,7 +593,7 @@ fn a_question_takes_every_press_until_it_is_answered() {
 }
 
 /// The app with the made-up holdings, and somebody signed in to both programs.
-fn with_holdings(folder: &Path) -> App<ReplayPrices> {
+pub fn with_holdings(folder: &Path) -> App<ReplayPrices> {
     let files = ["schwab_positions.csv", "vanguard_ofxdownload.csv"];
     let mut app = app_with(folder, &files);
     says(&mut app, Provider::Claude, claude());
@@ -432,8 +602,8 @@ fn with_holdings(folder: &Path) -> App<ReplayPrices> {
 }
 
 /// What the made-up program of the pictures brought on an earlier day.
-fn found() -> Insights {
-    let kept = include_bytes!("../examples/made_up/insights_kept.json");
+pub fn found() -> Insights {
+    let kept = include_bytes!("../../examples/made_up/insights_kept.json");
     serde_json::from_slice(kept).unwrap()
 }
 

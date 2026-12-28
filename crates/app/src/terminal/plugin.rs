@@ -223,4 +223,52 @@ esac
                 .contains("Claude Code did not install the plugin.")
         );
     }
+
+    #[tokio::test]
+    async fn what_stands_in_the_way_is_said() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::under(root.path().join("app"));
+        let programs = root.path().join("programs");
+        std::fs::create_dir_all(&programs).unwrap();
+        // Codex says nothing that can be read.
+        for (name, script) in [("codex", "#!/bin/sh\necho hello\n"), ("claude", CLAUDE)] {
+            let file = programs.join(name);
+            std::fs::write(&file, script).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let here = Here {
+            program: root.path().join("stocrates"),
+            home: Some(root.path().join("home")),
+            path: Some(programs.into()),
+        };
+        let link = link::place(&root.path().join("home"));
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::fs::write(&link, "somebody's").unwrap();
+        let said = typed(&["plugin"], &paths, &here).await.unwrap();
+        let place = link.display();
+        assert!(
+            said.contains(&format!("another program is at {place}")),
+            "{said}"
+        );
+        assert!(said.contains("Codex: did not answer"), "{said}");
+        // A link to a copy of the app that was moved.
+        std::fs::remove_file(&link).unwrap();
+        let moved = root.path().join("Old.app/Contents/MacOS/stocrates");
+        std::os::unix::fs::symlink(&moved, &link).unwrap();
+        let said = typed(&["plugin"], &paths, &here).await.unwrap();
+        assert!(
+            said.contains("which leads to another copy of the app"),
+            "{said}"
+        );
+        // Without a home there is no place for the command.
+        let nowhere = Here { home: None, ..here };
+        let why = typed(&["plugin"], &paths, &nowhere).await.unwrap_err();
+        assert_eq!(why, "Your folder was not found.");
+    }
+
+    #[test]
+    fn the_program_knows_where_it_is_itself() {
+        let here = Here::now();
+        assert!(here.program.is_absolute() && here.program.exists());
+    }
 }

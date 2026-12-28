@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use stocrates_ai::ask::{COMMANDS, Command, Desk, Shape};
 use stocrates_core::prices::PriceSource;
+use tokio::io::{AsyncRead, AsyncWrite};
 
 /// The name the tools go by with an agent's program.
 pub const SERVER: &str = "stocks";
@@ -73,22 +74,22 @@ impl<P: PriceSource> Tools<P> {
         }
     }
 
-    /// Answers until the other side closes.
+    /// Answers over the standard input and output, until the other side closes.
     pub async fn serve(self) -> Result<(), String> {
-        let running = self
-            .serve_with_stdio()
+        let (input, output) = rmcp::transport::stdio();
+        self.serve_on(input, output).await
+    }
+
+    async fn serve_on(
+        self,
+        input: impl AsyncRead + Send + Unpin + 'static,
+        output: impl AsyncWrite + Send + Unpin + 'static,
+    ) -> Result<(), String> {
+        let running = ServiceExt::serve(self, (input, output))
             .await
             .map_err(|e| format!("The tools could not be offered: {e}"))?;
         running.waiting().await.map_err(|e| e.to_string())?;
         Ok(())
-    }
-
-    async fn serve_with_stdio(
-        self,
-    ) -> Result<rmcp::service::RunningService<RoleServer, Self>, String> {
-        ServiceExt::serve(self, rmcp::transport::stdio())
-            .await
-            .map_err(|e| e.to_string())
     }
 }
 
@@ -122,5 +123,92 @@ impl<P: PriceSource> ServerHandler for Tools<P> {
             Err(why) => CallToolResult::error(vec![ContentBlock::text(why)]),
         }
         .into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stocrates_core::market::sample::SampleMarket;
+    use stocrates_core::prices::replay::ReplayPrices;
+    use stocrates_core::{Engine, Paths, Settings};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    /// Says these to the tools, one after another, and gives what each request was
+    /// answered.
+    async fn told(root: &tempfile::TempDir, lines: &[Value]) -> Vec<Value> {
+        let engine = Engine::new(
+            Paths::under(root.path()),
+            ReplayPrices::new("/nowhere"),
+            Settings::default(),
+            time::macros::date!(2026 - 01 - 03),
+            std::time::Duration::ZERO,
+        );
+        let desk = Desk::new(Arc::new(engine), Arc::new(SampleMarket::default()), None);
+        let (here, there) = tokio::io::duplex(1 << 20);
+        let (input, output) = tokio::io::split(there);
+        let served = tokio::spawn(Tools::new(desk).serve_on(input, output));
+        let (from, mut to) = tokio::io::split(here);
+        let mut from = BufReader::new(from).lines();
+        let mut answers = Vec::new();
+        for line in lines {
+            to.write_all(format!("{line}\n").as_bytes()).await.unwrap();
+            // A line without a number asks for no answer.
+            if line.get("id").is_some() {
+                let answer = from.next_line().await.unwrap().unwrap();
+                answers.push(serde_json::from_str(&answer).unwrap());
+            }
+        }
+        to.shutdown().await.unwrap();
+        drop((from, to));
+        served.await.unwrap().unwrap();
+        answers
+    }
+
+    #[tokio::test]
+    async fn an_agent_is_told_of_every_question_and_gets_its_answers() {
+        let root = tempfile::tempdir().unwrap();
+        let hello = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "a test", "version": "1"},
+        }});
+        let call = |id: u32, name: &str, with: Value| {
+            json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+                "params": {"name": name, "arguments": with}})
+        };
+        let answers = told(
+            &root,
+            &[
+                hello,
+                json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+                json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+                call(3, "quote", json!({"symbols": ["SMPX"]})),
+                call(4, "portfolio", json!({})),
+            ],
+        )
+        .await;
+        assert_eq!(answers[0]["result"]["serverInfo"]["name"], SERVER);
+        let tools = answers[1]["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), COMMANDS.len());
+        for tool in tools {
+            assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
+            assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+        }
+        let compare = tools.iter().find(|t| t["name"] == "compare").unwrap();
+        let takes = &compare["inputSchema"]["properties"];
+        assert_eq!(takes["symbols"]["type"], "array");
+        assert!(takes["range"]["enum"].as_array().unwrap().len() > 3);
+        assert_eq!(compare["inputSchema"]["required"], json!(["symbols"]));
+        let said = |i: usize| answers[i]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            said(2).starts_with("SMPX  Sample 500 Index Fund"),
+            "{}",
+            said(2)
+        );
+        assert_ne!(answers[2]["result"]["isError"], true);
+        // What went wrong is an answer too, which the agent can act on.
+        assert_eq!(answers[3]["result"]["isError"], true);
+        assert!(said(3).contains("has not worked out any figures yet"));
     }
 }

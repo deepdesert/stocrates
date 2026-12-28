@@ -21,11 +21,13 @@ use time::OffsetDateTime;
 use tokio::sync::{Mutex, OnceCell};
 use tokio::time::Instant;
 
-const CHART: &str = "https://query1.finance.yahoo.com/v8/finance/chart";
-const SPARK: &str = "https://query1.finance.yahoo.com/v7/finance/spark";
-const SEARCH: &str = "https://query2.finance.yahoo.com/v1/finance/search";
-const BOOKS: &str =
-    "https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries";
+const HOST: &str = "https://query1.finance.yahoo.com";
+/// The search is asked at another.
+const SEARCH_HOST: &str = "https://query2.finance.yahoo.com";
+const CHART: &str = "/v8/finance/chart";
+const SPARK: &str = "/v7/finance/spark";
+const SEARCH: &str = "/v1/finance/search";
+const BOOKS: &str = "/ws/fundamentals-timeseries/v1/finance/timeseries";
 /// The indexes a fund can move with. A share's moves are measured against the
 /// first.
 const INDEXES: [&str; 2] = ["^GSPC", "^NDX"];
@@ -46,6 +48,8 @@ type Months = BTreeMap<(i32, u8), f64>;
 #[derive(Clone)]
 pub struct YahooMarket {
     client: Client,
+    host: Arc<str>,
+    search_host: Arc<str>,
     pace: Arc<Pace>,
     indexes: Arc<[OnceCell<Months>; INDEXES.len()]>,
 }
@@ -68,6 +72,11 @@ impl Pace {
 
 impl YahooMarket {
     pub fn new(settings: &Settings) -> Result<Self, Failure> {
+        Self::at(HOST, SEARCH_HOST, settings)
+    }
+
+    /// The same at other addresses, for the tests.
+    fn at(host: &str, search_host: &str, settings: &Settings) -> Result<Self, Failure> {
         let client = Client::builder()
             .user_agent(concat!("stocrates/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(settings.timeout_seconds))
@@ -75,6 +84,8 @@ impl YahooMarket {
             .map_err(|_| Failure::prices_network())?;
         Ok(Self {
             client,
+            host: host.into(),
+            search_host: search_host.into(),
             pace: Arc::new(Pace {
                 gap: Duration::from_secs(1) / settings.requests_per_second.max(1),
                 next: Mutex::new(Instant::now()),
@@ -102,7 +113,8 @@ impl YahooMarket {
     async fn index_months(&self, which: usize) -> Result<&Months, PriceFailure> {
         self.indexes[which]
             .get_or_try_init(|| async {
-                let address = chart_address(INDEXES[which], "5y", "1mo", false, false)?;
+                let index = INDEXES[which];
+                let address = chart_address(&self.host, index, "5y", "1mo", false, false)?;
                 months_in(&self.text(address).await?)
             })
             .await
@@ -120,13 +132,14 @@ fn address_of(base: &str, symbol: &str) -> Result<Url, PriceFailure> {
 }
 
 fn chart_address(
+    host: &str,
     symbol: &str,
     range: &str,
     interval: &str,
     all_hours: bool,
     payouts: bool,
 ) -> Result<Url, PriceFailure> {
-    let mut address = address_of(CHART, symbol)?;
+    let mut address = address_of(&format!("{host}{CHART}"), symbol)?;
     address
         .query_pairs_mut()
         .append_pair("range", range)
@@ -162,7 +175,7 @@ impl MarketSource for YahooMarket {
             let mut found = Vec::new();
             for some in symbols.chunks(SYMBOLS_AT_ONCE) {
                 let address = Url::parse_with_params(
-                    SPARK,
+                    &format!("{}{SPARK}", me.host),
                     &[
                         ("symbols", some.join(",").as_str()),
                         ("range", "1d"),
@@ -181,7 +194,8 @@ impl MarketSource for YahooMarket {
         let me = self.clone();
         Box::pin(async move {
             let (back, interval) = asks(range);
-            let address = chart_address(&symbol, back, interval, range == Range::Day, false)?;
+            let day = range == Range::Day;
+            let address = chart_address(&me.host, &symbol, back, interval, day, false)?;
             chart_in(&me.text(address).await?, range)
         })
     }
@@ -189,7 +203,8 @@ impl MarketSource for YahooMarket {
     fn facts(&self, symbol: String) -> Answer<Facts> {
         let me = self.clone();
         Box::pin(async move {
-            let books = address_of(BOOKS, &symbol).map(|mut address| {
+            let books = format!("{}{BOOKS}", me.host);
+            let books = address_of(&books, &symbol).map(|mut address| {
                 let now = OffsetDateTime::now_utc().unix_timestamp();
                 address
                     .query_pairs_mut()
@@ -201,8 +216,11 @@ impl MarketSource for YahooMarket {
                     .append_pair("period2", &now.to_string());
                 address
             })?;
-            let days = me.text(chart_address(&symbol, "1y", "1d", false, true)?);
-            let months = me.text(chart_address(&symbol, "5y", "1mo", false, false)?);
+            let bars = |back, interval, payouts| {
+                chart_address(&me.host, &symbol, back, interval, false, payouts)
+            };
+            let days = me.text(bars("1y", "1d", true)?);
+            let months = me.text(bars("5y", "1mo", false)?);
             let (days, months, books, index) =
                 tokio::join!(days, months, me.text(books), me.index_months(0));
             // The days are the heart of it. The rest is left blank when it
@@ -224,7 +242,8 @@ impl MarketSource for YahooMarket {
     fn follows(&self, symbol: String) -> Answer<Option<String>> {
         let me = self.clone();
         Box::pin(async move {
-            let months = me.text(chart_address(&symbol, "5y", "1mo", false, false)?);
+            let address = chart_address(&me.host, &symbol, "5y", "1mo", false, false)?;
+            let months = me.text(address);
             let (months, first, second) =
                 tokio::join!(months, me.index_months(0), me.index_months(1));
             let indexes = [(INDEXES[0], first?), (INDEXES[1], second?)];
@@ -236,7 +255,7 @@ impl MarketSource for YahooMarket {
         let me = self.clone();
         Box::pin(async move {
             let address = Url::parse_with_params(
-                SEARCH,
+                &format!("{}{SEARCH}", me.search_host),
                 &[
                     ("q", words.as_str()),
                     ("quotesCount", "12"),
@@ -713,6 +732,7 @@ fn found_in(text: &str) -> Result<Vec<Found>, PriceFailure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tiingo::tests::MadeUp;
 
     /// A day of a made-up share, in the shape the many-symbol service and the
     /// chart service share: pre-market from 1,000, regular from 2,000, after
@@ -953,14 +973,167 @@ mod tests {
 
     #[test]
     fn a_symbol_is_written_safely_into_an_address() {
-        let address = chart_address("^GSPC", "1d", "2m", true, false).unwrap();
+        let address = chart_address(HOST, "^GSPC", "1d", "2m", true, false).unwrap();
         assert!(
             address
                 .as_str()
                 .contains("/chart/%5EGSPC?range=1d&interval=2m&includePrePost=true")
         );
-        let odd = chart_address("A/../B", "1d", "2m", false, true).unwrap();
+        let odd = chart_address(HOST, "A/../B", "1d", "2m", false, true).unwrap();
         assert!(odd.path().ends_with("/chart/A%2F..%2FB"), "{odd}");
         assert!(odd.as_str().ends_with("events=div"));
+    }
+
+    /// Settings that let the requests follow each other at once.
+    fn quick() -> Settings {
+        Settings {
+            requests_per_second: 1_000,
+            timeout_seconds: 5,
+            ..Settings::default()
+        }
+    }
+
+    fn market(made_up: &MadeUp) -> YahooMarket {
+        YahooMarket::at(&made_up.host, &made_up.host, &quick()).unwrap()
+    }
+
+    /// Fifty months of a made-up symbol, which moves this many times as far as the
+    /// index does.
+    fn months(times: f64) -> String {
+        let (mut price, mut at, mut closes) = (100.0, Vec::new(), Vec::new());
+        for i in 0..50 {
+            at.push((1_640_000_000 + i * 2_678_400_i64).to_string());
+            closes.push(format!("{price:.6}"));
+            price *= 1.0 + times * [0.03, -0.02, 0.04, 0.01, -0.05][i as usize % 5];
+        }
+        format!(
+            r#"{{"chart":{{"result":[{{"meta":{{"symbol":"SAMPLEA","instrumentType":"EQUITY"}},"timestamp":[{}],"indicators":{{"adjclose":[{{"adjclose":[{}]}}]}}}}]}}}}"#,
+            at.join(","),
+            closes.join(",")
+        )
+    }
+
+    const YEAR: &str = r#"{"chart":{"result":[{"meta":{"symbol":"SAMPLEA","instrumentType":"EQUITY",
+        "currency":"USD","regularMarketPrice":50.0},"timestamp":[1,2],
+        "indicators":{"quote":[{"open":[1,49.5],"close":[1,50],"volume":[100,300]}]}}]}}"#;
+    const BOOKS_OF_IT: &str = r#"{"timeseries":{"result":[
+        {"quarterlyOrdinarySharesNumber":[{"currencyCode":"USD","reportedValue":{"raw":1000.0}}]},
+        {"trailingNetIncomeCommonStockholders":[{"currencyCode":"USD","reportedValue":{"raw":2500.0}}]}]}}"#;
+
+    /// A made-up Yahoo that knows one share, which moves twice as far as the first
+    /// index, and one fund that moves as the first index does.
+    async fn yahoo() -> MadeUp {
+        MadeUp::by(|line| {
+            let all_months = line.contains("interval=1mo");
+            let body = match line {
+                l if l.contains("/timeseries/SAMPLEA?") => BOOKS_OF_IT.to_string(),
+                l if l.contains("/chart/SAMPLEA?") && all_months => months(2.0),
+                l if l.contains("/chart/SAMPLEF?") && all_months => months(1.0),
+                l if l.contains("/chart/%5EGSPC?") => months(1.0),
+                l if l.contains("/chart/%5ENDX?") => months(-1.0),
+                l if l.contains("/chart/SAMPLEA?range=1y") => YEAR.to_string(),
+                l if l.contains("/chart/SAMPLEA?") => format!(
+                    r#"{{"chart":{{"result":[{}]}}}}"#,
+                    day(3_001, "1500,2100,2900,3500", "101,101.5,102,103", "")
+                ),
+                l if l.contains("/spark?") => spark(&day(3_001, "2100,2900", "101.5,102", "")),
+                l if l.contains("/search?q=sample+a&") => {
+                    r#"{"quotes":[{"symbol":"SAMPLEA","isYahooFinance":true}]}"#.to_string()
+                }
+                _ => return (404, String::new()),
+            };
+            (200, body)
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn quotes_are_asked_for_twenty_at_a_time() {
+        let made_up = yahoo().await;
+        let symbols: Vec<String> = (0..21).map(|i| format!("S{i}")).collect();
+        let quotes = market(&made_up).quotes(symbols).await.unwrap();
+        assert_eq!((quotes.len(), quotes[0].price), (2, 102.0));
+        let asked = made_up.asked();
+        assert_eq!(asked.len(), 2);
+        let line = |i: usize| asked[i].lines().next().unwrap().to_string();
+        assert!(line(0).contains("S0%2CS1%2C") && line(0).contains("S19&"));
+        assert!(line(0).ends_with("&range=1d&interval=5m&includePrePost=true HTTP/1.1"));
+        assert!(line(1).contains("symbols=S20&"));
+        assert!(asked[0].contains("user-agent: stocrates/"));
+    }
+
+    #[tokio::test]
+    async fn each_range_is_asked_for_with_an_interval_that_fits() {
+        let made_up = yahoo().await;
+        let market = market(&made_up);
+        for range in Range::ALL {
+            let chart = market.chart("SAMPLEA".to_string(), range).await.unwrap();
+            assert_eq!((chart.range, chart.symbol.as_str()), (range, "SAMPLEA"));
+        }
+        let asked = made_up.asked();
+        for (i, words) in [
+            (0, "range=1d&interval=2m&includePrePost=true"),
+            (1, "range=5d&interval=15m&includePrePost=false"),
+            (5, "range=ytd&interval=1d"),
+            (10, "range=max&interval=1mo"),
+        ] {
+            assert!(asked[i].contains(words), "{}", asked[i]);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_figures_of_a_share_come_from_its_days_its_months_and_its_books() {
+        let made_up = yahoo().await;
+        let market = market(&made_up);
+        let facts = market.facts("SAMPLEA".to_string()).await.unwrap();
+        assert_eq!(
+            (facts.open, facts.average_volume),
+            (Some(49.5), Some(200.0))
+        );
+        assert_eq!((facts.shares, facts.eps), (Some(1000.0), Some(2.5)));
+        assert!((facts.beta.unwrap() - 2.0).abs() < 0.01, "{:?}", facts.beta);
+        // The index is known by now, and is not asked for again.
+        let before = made_up.asked().len();
+        assert_eq!(before, 4);
+        market.facts("SAMPLEA".to_string()).await.unwrap();
+        assert_eq!(made_up.asked().len(), before + 3);
+        // Without the days there are no figures.
+        let none = market.facts("NOPE".to_string()).await;
+        assert_eq!(none, Err(PriceFailure::NotFound));
+    }
+
+    #[tokio::test]
+    async fn a_fund_follows_the_index_that_it_moves_with() {
+        let made_up = yahoo().await;
+        let market = market(&made_up);
+        let follows = |symbol: &str| market.follows(symbol.to_string());
+        assert_eq!(follows("SAMPLEF").await.unwrap().as_deref(), Some("^GSPC"));
+        assert_eq!(follows("SAMPLEA").await.unwrap(), None);
+        assert_eq!(follows("NOPE").await, Err(PriceFailure::NotFound));
+    }
+
+    #[tokio::test]
+    async fn a_search_is_asked_with_its_words() {
+        let made_up = yahoo().await;
+        let found = market(&made_up).find("sample a".to_string()).await.unwrap();
+        assert_eq!((found.len(), found[0].name.as_str()), (1, "SAMPLEA"));
+        assert!(made_up.asked()[0].contains("&quotesCount=12&newsCount=0 "));
+    }
+
+    #[tokio::test]
+    async fn every_refusal_has_its_class() {
+        for (status, class) in [
+            (429, PriceFailure::RateLimited),
+            (404, PriceFailure::NotFound),
+            (500, PriceFailure::Unreadable),
+        ] {
+            let made_up = MadeUp::by(move |_| (status, String::new())).await;
+            let answer = market(&made_up).quotes(vec!["A".to_string()]).await;
+            assert_eq!(answer, Err(class), "{status}");
+        }
+        // Nobody is there.
+        let gone = YahooMarket::at("http://127.0.0.1:9", "http://127.0.0.1:9", &quick());
+        let answer = gone.unwrap().find("a".to_string()).await;
+        assert_eq!(answer, Err(PriceFailure::Network));
     }
 }

@@ -339,21 +339,27 @@ pub(super) mod tests {
     use time::macros::{date, datetime};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    /// A made-up Tiingo on this computer. It gives each request the next of its
-    /// answers, and keeps what it was asked.
+    /// A made-up service on this computer. It keeps what it was asked.
     pub struct MadeUp {
         pub host: String,
         asked: Arc<Mutex<Vec<String>>>,
     }
 
     impl MadeUp {
+        /// One that gives each request the next of its answers.
         pub async fn start(answers: Vec<(u16, String)>) -> Self {
+            let mut answers = answers.into_iter();
+            Self::by(move |_| answers.next().unwrap_or((500, String::new()))).await
+        }
+
+        /// One whose answers depend on the first line of the request or, when it
+        /// has one, on what it sends.
+        pub async fn by(mut answer: impl FnMut(&str) -> (u16, String) + Send + 'static) -> Self {
             let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let host = format!("http://{}", server.local_addr().unwrap());
             let asked: Arc<Mutex<Vec<String>>> = Arc::default();
             let heard = asked.clone();
             tokio::spawn(async move {
-                let mut answers = answers.into_iter();
                 while let Ok((mut line, _)) = server.accept().await {
                     let (mut head, mut some) = (Vec::new(), [0; 1024]);
                     while !head.windows(4).any(|w| w == b"\r\n\r\n") {
@@ -362,9 +368,24 @@ pub(super) mod tests {
                             _ => break,
                         }
                     }
-                    let head = String::from_utf8_lossy(&head).into_owned();
-                    heard.lock().unwrap().push(head);
-                    let (status, body) = answers.next().unwrap_or((500, String::new()));
+                    let mut all = String::from_utf8_lossy(&head).into_owned();
+                    let length = all.to_lowercase();
+                    let length = length
+                        .split_once("content-length: ")
+                        .and_then(|(_, rest)| rest.lines().next()?.trim().parse().ok())
+                        .unwrap_or(0_usize);
+                    let sent = |all: &str| all.split_once("\r\n\r\n").map_or(0, |(_, s)| s.len());
+                    while sent(&all) < length {
+                        match line.read(&mut some).await {
+                            Ok(n) if n > 0 => all.push_str(&String::from_utf8_lossy(&some[..n])),
+                            _ => break,
+                        }
+                    }
+                    let (status, body) = match all.split_once("\r\n\r\n") {
+                        Some((_, sent)) if !sent.is_empty() => answer(sent),
+                        _ => answer(all.lines().next().unwrap_or_default()),
+                    };
+                    heard.lock().unwrap().push(all);
                     let reply = format!(
                         "HTTP/1.1 {status} -\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                         body.len()

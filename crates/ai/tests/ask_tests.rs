@@ -309,3 +309,156 @@ async fn what_cannot_be_answered_is_said_in_a_sentence() {
     let said = desk.answer("skills", &Map::new()).await.unwrap();
     assert!(said.contains("what-moved: "), "{said}");
 }
+
+#[tokio::test]
+async fn costs_that_are_all_known_are_added_up_over_the_accounts() {
+    let root = tempfile::tempdir().unwrap();
+    let files = [BOTH[0], BOTH[1], "vanguard_lots.csv"];
+    let engine = engine_with(&root, &files).await;
+    let one = given(json!({"symbol": "SAMPLEB"}));
+    let said = desk(&engine, None).answer("position", &one).await.unwrap();
+    assert!(said.contains("\ntogether | 100% | "), "{said}");
+    let mut allowed = Allowed::load(engine.paths());
+    allowed.amounts = true;
+    allowed.save(engine.paths()).unwrap();
+    let said = desk(&engine, None).answer("position", &one).await.unwrap();
+    assert!(said.contains("\ntogether | 32.125 | $"), "{said}");
+}
+
+#[tokio::test]
+async fn lots_that_do_not_fit_what_the_broker_says_are_not_passed_off_as_true() {
+    use stocrates_core::model::AccountType;
+    let root = tempfile::tempdir().unwrap();
+    let history = "Sample_Account_Two_XXX456_Transactions_20260102-132315.csv";
+    let engine = engine_with(&root, &["schwab_positions.csv", history]).await;
+    // In an IRA the loss of a wash sale is not added, and the broker has it.
+    let mut portfolios = engine.portfolios();
+    let key = "schwab-456".to_string();
+    portfolios.types.insert(key, AccountType::RothIra);
+    engine.save_portfolios(&portfolios).unwrap();
+    let one = given(json!({"symbol": "SAMPLED"}));
+    let closed = desk(&engine, None).answer("position", &one).await.unwrap();
+    assert!(
+        closed.contains("the broker's cost is not what these lots cost."),
+        "{closed}"
+    );
+    let mut allowed = Allowed::load(engine.paths());
+    allowed.amounts = true;
+    allowed.save(engine.paths()).unwrap();
+    let said = desk(&engine, None).answer("position", &one).await.unwrap();
+    for part in [
+        "the broker's cost is $300.00 more than these lots cost.",
+        "Its own list of lots is the one to go by there.",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    // Trades that do not add up give no lots at all.
+    let text = std::fs::read_to_string(fixture(history)).unwrap();
+    let odd = text.replace("\"3\",\"$1,000.00\"", "\"30\",\"$1,000.00\"");
+    assert_ne!(odd, text);
+    let other = tempfile::tempdir().unwrap();
+    let file = other.path().join(history);
+    std::fs::write(&file, odd).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let file = file.to_str().unwrap();
+    let engine = engine_with(&root, &["schwab_positions.csv", file]).await;
+    let said = desk(&engine, None).answer("position", &one).await.unwrap();
+    assert!(
+        said.contains("do not add up to the shares it holds"),
+        "{said}"
+    );
+}
+
+#[tokio::test]
+async fn how_far_something_went_before_is_counted_from_its_closes() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine_with(&root, &BOTH).await;
+    let desk = desk(&engine, None);
+    // The numbers of a question can be text, as a terminal gives them.
+    let asked = given(json!({"symbol": "SAMPLEA", "fall": "5%", "rise": "5", "days": 3}));
+    let answer = desk.answer("odds", &asked).await;
+    let said = match answer {
+        Ok(said) | Err(said) => said,
+    };
+    assert!(said.contains("SAMPLEA"), "{said}");
+    let none = given(json!({"symbol": "NOPE"}));
+    let why = desk.answer("odds", &none).await.unwrap_err();
+    assert!(why.starts_with("NOPE: "), "{why}");
+}
+
+#[tokio::test]
+async fn what_the_market_does_not_know_or_give_is_said() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine_with(&root, &BOTH).await;
+    let desk = desk(&engine, None);
+    let ask = |name: &'static str, with: Value| {
+        let desk = &desk;
+        async move { desk.answer(name, &given(with)).await }
+    };
+    let said = ask("quote", json!({"symbols": "smpx, nope"}))
+        .await
+        .unwrap();
+    assert!(said.contains("NOPE: Yahoo does not know this symbol. Try `search`."));
+    let said = ask("search", json!({"words": "nothing like it"}))
+        .await
+        .unwrap();
+    assert_eq!(said, "Nothing goes by \u{201C}nothing like it\u{201D}.");
+    for (name, with, why) in [
+        ("quote", json!({"symbols": " , "}), "No symbol was given."),
+        ("quote", json!({"symbols": 5}), "No symbol was given."),
+        (
+            "compare",
+            json!({"symbols": "SAMPLEA"}),
+            "`compare` needs two symbols or more.",
+        ),
+        ("compare", json!({"symbols": "NOPE NONE"}), "NOPE: "),
+    ] {
+        let answer = ask(name, with).await.unwrap_err();
+        assert!(answer.starts_with(why), "{answer}");
+    }
+    // Without a connection each of them says so.
+    let offline = SampleMarket {
+        offline: true,
+        ..SampleMarket::default()
+    };
+    let mut list = Watchlist::default();
+    list.add("SMPX", "");
+    list.save(engine.paths()).unwrap();
+    let desk = Desk::new(engine.clone(), Arc::new(offline), None);
+    for (name, with) in [
+        ("quote", json!({"symbols": "SMPX"})),
+        ("search", json!({"words": "fund"})),
+        ("watchlist", json!({})),
+    ] {
+        let why = desk.answer(name, &given(with)).await.unwrap_err();
+        assert!(why.contains("could be reached"), "{name}: {why}");
+    }
+}
+
+#[tokio::test]
+async fn a_look_back_without_a_connection_says_that_there_is_none() {
+    use stocrates_core::prices::PriceFailure;
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine_with(&root, &BOTH).await;
+    engine.price_source().fail_all(Some(PriceFailure::Network));
+    for symbol in ["portfolio", "SAMPLEA"] {
+        let one = given(json!({"symbol": symbol}));
+        let why = desk(&engine, None).answer("history", &one).await;
+        let why = why.unwrap_err();
+        assert!(why.contains("could be reached"), "{symbol}: {why}");
+    }
+}
+
+#[tokio::test]
+async fn an_agent_in_the_app_is_not_told_of_the_command() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine_with(&root, &[]).await;
+    let outside = desk(&engine, None)
+        .answer("skills", &Map::new())
+        .await
+        .unwrap();
+    let inside = desk(&engine, None).inside();
+    let inside = inside.answer("skills", &Map::new()).await.unwrap();
+    assert!(outside.contains("stocrates-command"), "{outside}");
+    assert!(!inside.contains("stocrates-command"), "{inside}");
+}

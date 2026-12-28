@@ -8,6 +8,7 @@ pub mod tools;
 use clap::{Arg, ArgAction, ArgMatches, Command as Clap};
 use serde_json::{Map, Value};
 use std::ffi::OsString;
+use std::io::Write;
 use std::process::ExitCode;
 use std::sync::Arc;
 use stocrates_ai::ask::{self, COMMANDS, Desk, Shape};
@@ -195,6 +196,15 @@ pub fn run<P: PriceSource>(
     live: impl FnOnce(Paths) -> Result<(Engine<P>, Arc<dyn MarketSource>), String>,
     paths: Paths,
 ) -> ExitCode {
+    run_to(&mut std::io::stdout(), words, live, paths)
+}
+
+fn run_to<P: PriceSource>(
+    out: &mut impl Write,
+    words: Vec<OsString>,
+    live: impl FnOnce(Paths) -> Result<(Engine<P>, Arc<dyn MarketSource>), String>,
+    paths: Paths,
+) -> ExitCode {
     let typed = match command_line().try_get_matches_from(words) {
         Ok(typed) => typed,
         // This prints the help or what was typed wrong, each where it belongs.
@@ -222,9 +232,8 @@ pub fn run<P: PriceSource>(
     });
     match answered {
         Ok(said) => {
-            use std::io::Write;
             // A reader that has had enough closes the pipe.
-            let _ = std::io::stdout().write_all(said.as_bytes());
+            let _ = out.write_all(said.as_bytes());
             ExitCode::SUCCESS
         }
         Err(why) => {
@@ -238,6 +247,99 @@ pub fn run<P: PriceSource>(
 mod tests {
     use super::*;
     use stocrates_ai::ask::skills::Skills;
+    use stocrates_core::Settings;
+    use stocrates_core::market::sample::SampleMarket;
+    use stocrates_core::prices::replay::ReplayPrices;
+
+    /// An engine on the made-up files, in a folder of its own.
+    fn engine(paths: Paths) -> Engine<ReplayPrices> {
+        let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/tests/fixtures/");
+        Engine::new(
+            paths,
+            ReplayPrices::new(format!("{fixtures}prices")),
+            Settings::default(),
+            time::macros::date!(2026 - 01 - 03),
+            std::time::Duration::ZERO,
+        )
+    }
+
+    /// Types a line, and gives what is printed and how the program ends.
+    fn typed(root: &tempfile::TempDir, line: &str) -> (String, bool) {
+        let mut out = Vec::new();
+        let line = words(line).into_iter().map(OsString::from).collect();
+        let live = |paths| {
+            let market: Arc<dyn MarketSource> = Arc::new(SampleMarket::default());
+            Ok((engine(paths), market))
+        };
+        let code = run_to(&mut out, line, live, Paths::under(root.path()));
+        let good = format!("{code:?}") == format!("{:?}", ExitCode::SUCCESS);
+        (String::from_utf8(out).unwrap(), good)
+    }
+
+    #[test]
+    fn a_line_is_answered_and_what_goes_wrong_ends_the_program_with_a_failure() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(typed(&root, "stocrates portfolio"), (String::new(), false));
+        let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/tests/fixtures/");
+        let engine = engine(Paths::under(root.path()));
+        let mut portfolios = engine.portfolios();
+        let first = portfolios.first().id.clone();
+        portfolios.rename(&first, "Mine");
+        portfolios.add("Family");
+        engine.save_portfolios(&portfolios).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let files = [format!("{fixtures}schwab_positions.csv").into()];
+            engine.import_files(&files, true, None).await.unwrap();
+            engine.show_figures(false, None).await.unwrap();
+        });
+
+        let (said, good) = typed(&root, "stocrates portfolios");
+        assert_eq!(
+            (said.as_str(), good),
+            ("Mine, shown in the app\nFamily\n", true)
+        );
+        // A portfolio goes by its name, before the question or after it.
+        for line in [
+            "stocrates --portfolio mine position SAMPLEA",
+            "stocrates position SAMPLEA --portfolio Mine",
+            "stocrates position SAMPLEA",
+        ] {
+            let (said, good) = typed(&root, line);
+            assert!(good && said.contains("SAMPLEA"), "{line}: {said}");
+        }
+        for line in [
+            "stocrates portfolio --portfolio Nobody",
+            "stocrates portfolio --portfolio Family",
+            "stocrates sell SAMPLEA",
+        ] {
+            assert_eq!(typed(&root, line), (String::new(), false), "{line}");
+        }
+        let (said, good) = typed(&root, "stocrates quote SMPX");
+        assert!(good && said.contains("Sample 500 Index Fund"), "{said}");
+        // Without the sources nothing can be asked.
+        let broken = |_: Paths| Err::<(Engine<ReplayPrices>, _), _>("no sources".to_string());
+        let line = ["stocrates", "portfolios"].map(OsString::from).to_vec();
+        let mut out = Vec::new();
+        let code = run_to(&mut out, line, broken, Paths::under(root.path()));
+        assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::FAILURE));
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn a_portfolio_that_is_not_there_is_answered_with_those_that_are() {
+        let root = tempfile::tempdir().unwrap();
+        let engine = engine(Paths::under(root.path()));
+        let mut portfolios = engine.portfolios();
+        portfolios.add("Family");
+        engine.save_portfolios(&portfolios).unwrap();
+        let why = portfolio_named(&engine, "Nobody").unwrap_err();
+        assert!(
+            why.starts_with("There is no portfolio \u{201C}Nobody\u{201D}."),
+            "{why}"
+        );
+        assert!(why.contains("Family"), "{why}");
+    }
 
     /// The words of a line, as a shell splits them.
     fn words(line: &str) -> Vec<String> {
@@ -278,10 +380,7 @@ mod tests {
 
     #[tokio::test]
     async fn fresh_prices_that_do_not_come_are_not_passed_off_as_fresh() {
-        use stocrates_core::Settings;
-        use stocrates_core::market::sample::SampleMarket;
         use stocrates_core::prices::PriceFailure;
-        use stocrates_core::prices::replay::ReplayPrices;
         let root = tempfile::tempdir().unwrap();
         let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/tests/fixtures/");
         let engine = Arc::new(Engine::new(

@@ -183,9 +183,9 @@ enum Line {
     Up { socket: Box<Socket>, asked: bool },
 }
 
-async fn connect(symbols: &[String]) -> Option<Socket> {
+async fn connect(address: &str, symbols: &[String]) -> Option<Socket> {
     one_library();
-    let mut request = ADDRESS.into_client_request().ok()?;
+    let mut request = address.into_client_request().ok()?;
     request.headers_mut().insert(
         "User-Agent",
         HeaderValue::from_static(concat!("stocrates/", env!("CARGO_PKG_VERSION"))),
@@ -203,21 +203,25 @@ async fn connect(symbols: &[String]) -> Option<Socket> {
 /// The prices of the given symbols as they are made. A connection that is
 /// lost is made again, after a wait that grows to a minute.
 pub fn live(symbols: Vec<String>) -> Live {
-    let start = (symbols, Line::Down { wait: FIRST_WAIT });
+    live_at(ADDRESS.to_string(), symbols)
+}
+
+fn live_at(address: String, symbols: Vec<String>) -> Live {
+    let start = ((address, symbols), Line::Down { wait: FIRST_WAIT });
     Box::pin(futures_util::stream::unfold(
         start,
-        |(symbols, mut line)| async move {
+        |(asks, mut line)| async move {
             loop {
                 line = match line {
                     Line::Down { wait } => {
                         tokio::time::sleep(wait).await;
-                        match connect(&symbols).await {
+                        match connect(&asks.0, &asks.1).await {
                             Some(socket) => {
                                 let up = Line::Up {
                                     socket: Box::new(socket),
                                     asked: false,
                                 };
-                                return Some((Feed::Connected, (symbols, up)));
+                                return Some((Feed::Connected, (asks, up)));
                             }
                             None => Line::Down {
                                 wait: (wait * 2).clamp(NEXT_WAIT, LONGEST_WAIT),
@@ -226,7 +230,7 @@ pub fn live(symbols: Vec<String>) -> Live {
                     }
                     Line::Up { mut socket, asked } => {
                         let lost =
-                            |symbols| Some((Feed::Lost, (symbols, Line::Down { wait: NEXT_WAIT })));
+                            |asks| Some((Feed::Lost, (asks, Line::Down { wait: NEXT_WAIT })));
                         match tokio::time::timeout(QUIET, socket.next()).await {
                             Ok(Some(Ok(Message::Text(text)))) => {
                                 let tick = read(&text);
@@ -235,12 +239,12 @@ pub fn live(symbols: Vec<String>) -> Live {
                                     asked: false,
                                 };
                                 match tick {
-                                    Some(tick) => return Some((Feed::Price(tick), (symbols, up))),
+                                    Some(tick) => return Some((Feed::Price(tick), (asks, up))),
                                     None => up,
                                 }
                             }
                             Ok(Some(Ok(Message::Close(_)) | Err(_)) | None) => {
-                                return lost(symbols);
+                                return lost(asks);
                             }
                             Ok(Some(Ok(_))) => Line::Up {
                                 socket,
@@ -248,13 +252,13 @@ pub fn live(symbols: Vec<String>) -> Live {
                             },
                             // Nothing heard. By night and at weekends that is
                             // usual, so the connection is asked first.
-                            Err(_) if asked => return lost(symbols),
+                            Err(_) if asked => return lost(asks),
                             Err(_) => match socket.send(Message::Ping(Vec::new().into())).await {
                                 Ok(()) => Line::Up {
                                     socket,
                                     asked: true,
                                 },
-                                Err(_) => return lost(symbols),
+                                Err(_) => return lost(asks),
                             },
                         }
                     }
@@ -367,5 +371,77 @@ mod tests {
     #[test]
     fn signed_numbers_are_read_as_the_format_writes_them() {
         assert_eq!([signed(0), signed(1), signed(2), signed(3)], [0, -1, 1, -2]);
+    }
+
+    /// A made-up stream on this computer. Each connection is sent these lines, and
+    /// is closed after them. It gives what it was asked.
+    async fn streamer(
+        connections: Vec<Vec<Message>>,
+    ) -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("ws://{}/", server.local_addr().unwrap());
+        let (heard, asked) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            for lines in connections {
+                let (line, _) = server.accept().await.unwrap();
+                let mut socket = tokio_tungstenite::accept_async(line).await.unwrap();
+                let Some(Ok(Message::Text(text))) = socket.next().await else {
+                    continue;
+                };
+                heard.send(text.to_string()).unwrap();
+                for line in lines {
+                    socket.send(line).await.unwrap();
+                }
+                let _ = socket.close(None).await;
+            }
+        });
+        (address, asked)
+    }
+
+    #[tokio::test]
+    async fn the_stream_is_asked_for_its_symbols_again_after_a_loss() {
+        let at = datetime!(2026-12-28 10:30 -5).unix_timestamp();
+        let price = |amount: f32| Message::text(line(&made("SAMPLEA", amount, at, Some(1))));
+        let (address, mut asked) = streamer(vec![
+            // What is no price is passed over.
+            vec![
+                Message::text("not a price"),
+                Message::Ping(Vec::new().into()),
+                price(141.5),
+            ],
+            vec![price(142.5)],
+        ])
+        .await;
+        let mut live = live_at(address, vec!["SAMPLEA".to_string(), "^GSPC".to_string()]);
+        let mut heard = Vec::new();
+        while heard.len() < 5 {
+            heard.push(match live.next().await.unwrap() {
+                Feed::Connected => "connected".to_string(),
+                Feed::Price(tick) => format!("{} {}", tick.symbol, tick.price),
+                Feed::Lost => "lost".to_string(),
+            });
+        }
+        assert_eq!(
+            heard,
+            [
+                "connected",
+                "SAMPLEA 141.5",
+                "lost",
+                "connected",
+                "SAMPLEA 142.5"
+            ]
+        );
+        for _ in 0..2 {
+            let ask = asked.recv().await.unwrap();
+            assert_eq!(ask, r#"{"subscribe":["SAMPLEA","^GSPC"]}"#);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_that_cannot_be_made_is_tried_ever_more_seldom() {
+        // Nobody is there, and the clock runs as fast as the waits do.
+        let mut live = live_at("ws://127.0.0.1:9/".to_string(), Vec::new());
+        let nothing = tokio::time::timeout(Duration::from_secs(600), live.next()).await;
+        assert!(nothing.is_err());
     }
 }

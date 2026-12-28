@@ -245,4 +245,27 @@ mod tests {
         assert!(newest_is_unfinished(&history(today, None), today));
         assert_eq!(finished(&history(today, Some(open)), today).len(), 1);
     }
+
+    #[test]
+    fn every_failure_has_a_code_of_its_own_and_says_what_to_do() {
+        let all = [
+            PriceFailure::RateLimited,
+            PriceFailure::NotFound,
+            PriceFailure::Network,
+            PriceFailure::Unreadable,
+            PriceFailure::KeyRefused,
+            PriceFailure::UsedUp,
+            PriceFailure::SwitchedOff,
+        ];
+        let said = all.map(PriceFailure::failure);
+        for (i, failure) in said.iter().enumerate() {
+            assert!(failure.code.starts_with("prices."), "{}", failure.code);
+            assert!(said[..i].iter().all(|other| other.code != failure.code));
+            assert!(failure.sentence.ends_with('.'));
+        }
+        // Only what the next symbol would hear as well stops a look.
+        let stops: Vec<_> = all.into_iter().filter(|f| f.stops_the_look()).collect();
+        assert!(stops.contains(&PriceFailure::Network) && !stops.contains(&PriceFailure::NotFound));
+        assert!(!stops.contains(&PriceFailure::UsedUp));
+    }
 }
