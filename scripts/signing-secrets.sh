@@ -25,13 +25,16 @@ stop() {
 
 place=$(cd "$root" && gh repo view --json nameWithOwner --jq .nameWithOwner)
 owner=${place%/*}
-gh api "orgs/$owner/actions/secrets" --silent 2>/dev/null ||
+secrets=$(gh api --paginate "orgs/$owner/actions/secrets" --jq '.secrets[].name' 2>/dev/null) ||
     stop "Your GitHub login may not change the secrets of $owner yet. Allow it with
     gh auth refresh --hostname github.com --scopes admin:org
 and start this again."
 named=$(echo "${3:-${place#*/}}" | tr , '\n')
-before=$(gh api "orgs/$owner/actions/secrets/APPLE_CERTIFICATE/repositories" \
-    --jq '.repositories[].name' 2>/dev/null) || before=
+before=
+if echo "$secrets" | grep -qx APPLE_CERTIFICATE; then
+    before=$(gh api --paginate "orgs/$owner/actions/secrets/APPLE_CERTIFICATE/repositories" \
+        --jq '.repositories[].name')
+fi
 repositories=$(printf '%s\n%s\n' "$named" "$before" | sort -u | grep .)
 list=$(echo "$repositories" | paste -sd , -)
 

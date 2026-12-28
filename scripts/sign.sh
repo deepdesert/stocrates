@@ -52,7 +52,10 @@ ask_apple() {
 # What another Mac will say. One whose gatekeeper is switched off accepts
 # everything, so the reason counts and not the answer.
 is_trusted() {
-    said=$(spctl --assess --verbose "$@" 2>&1) || true
+    said=$(spctl --assess --verbose "$@" 2>&1) || {
+        echo "$said" >&2
+        exit 1
+    }
     echo "$said"
     case "$said" in
     *"source=Notarized Developer ID"*) ;;

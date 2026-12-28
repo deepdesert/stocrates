@@ -11,6 +11,10 @@ set -eu
 
 dmg=$1
 pictures=${2:-}
+if [ -n "$pictures" ] && [ -z "${CI:-}" ]; then
+    echo "Pictures are taken on GitHub's Macs only. This would change yours." >&2
+    exit 1
+fi
 
 volume=$(mktemp -d)
 finish() {
