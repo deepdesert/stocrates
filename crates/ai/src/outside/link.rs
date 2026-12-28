@@ -41,10 +41,27 @@ pub fn look(link: &Path, program: &Path) -> Found {
     }
 }
 
+/// Whether the program is where it stays. An app that is opened right from the
+/// disk image it came in is gone when the image is ejected, and the system may
+/// run a fresh download from a place that it makes up for the occasion.
+fn stays(program: &Path) -> bool {
+    let image = program
+        .strip_prefix("/Volumes")
+        .is_ok_and(|rest| rest.to_string_lossy().starts_with("Stocrates"));
+    !image && !program.iter().any(|part| part == "AppTranslocation")
+}
+
 /// Puts the link there. Nothing that is not the app's is replaced.
 #[cfg(unix)]
 pub fn put(link: &Path, program: &Path) -> Result<(), String> {
     let failed = |e: std::io::Error| format!("The command could not be put there: {e}.");
+    if !stays(program) {
+        return Err(
+            "Stocrates is still in its disk image. Drag it to Applications, \
+                    open it from there and try again."
+                .to_string(),
+        );
+    }
     match look(link, program) {
         Found::Ours => return Ok(()),
         Found::Another => {
@@ -116,6 +133,29 @@ mod tests {
         take_away(&link, &moved).unwrap();
         assert_eq!(look(&link, &moved), Found::Nothing);
         take_away(&link, &moved).unwrap();
+    }
+
+    #[test]
+    fn an_app_that_is_still_in_its_disk_image_gets_no_link() {
+        let home = tempfile::tempdir().unwrap();
+        let link = place(home.path());
+        for passing in [
+            "/Volumes/Stocrates/Stocrates.app/Contents/MacOS/stocrates",
+            "/Volumes/Stocrates 1/Stocrates.app/Contents/MacOS/stocrates",
+            "/private/var/folders/ab/cd/T/AppTranslocation/EF-01/d/Stocrates.app/Contents/MacOS/stocrates",
+        ] {
+            let why = put(&link, Path::new(passing)).unwrap_err();
+            assert!(why.contains("Applications"), "{why}");
+            assert_eq!(look(&link, Path::new(passing)), Found::Nothing);
+        }
+        // Apps can be kept on another disk.
+        for lasting in [
+            "/Applications/Stocrates.app/Contents/MacOS/stocrates",
+            "/Volumes/Apps/Stocrates.app/Contents/MacOS/stocrates",
+        ] {
+            put(&link, Path::new(lasting)).unwrap();
+            assert_eq!(look(&link, Path::new(lasting)), Found::Ours);
+        }
     }
 
     #[test]

@@ -1,0 +1,21 @@
+# What cargo-about collects for the About window of a released app: the licenses
+# of all packages that end up in the program. A package under a license that is
+# not in this list stops the release, so that somebody looks at it first.
+
+# The first one that a package offers is taken.
+accepted = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
+]
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+private = { ignore = true }

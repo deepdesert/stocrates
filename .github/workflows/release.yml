@@ -1,0 +1,170 @@
+# Builds Stocrates.dmg. For a version tag it is signed, checked by Apple and
+# published as a release. For a change of the packaging it is only built and
+# tried. MANUAL.md says how a release is made.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/**
+  workflow_dispatch:
+
+permissions: {}
+
+# With pipefail, which it has only when it is named.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag names the version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Cargo.toml says $version, and the tag says $GITHUB_REF_NAME."
+            exit 1
+          fi
+      # rust-toolchain.toml says which one.
+      - name: Rust, for both kinds of Mac
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: cargo-about@0.9.3
+      # Nothing is taken from earlier builds.
+      - name: The app and its disk image
+        run: sh scripts/make-dmg.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Stocrates-unsigned
+          path: target/dmg/Stocrates.dmg
+          if-no-files-found: error
+          overwrite: true
+      - name: Open both, as on a Mac that has never seen them
+        run: sh scripts/release/try.sh target/dmg/Stocrates.dmg pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          overwrite: true
+
+  # This one holds the keys, so it runs Apple's tools and nothing else: no package
+  # that the app is built with, and not the app. Only a version tag gets the
+  # password of the certificate from the environment.
+  sign:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 120
+    environment: release
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tests passed on this commit of main
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --workflow tests.yml --branch main --event push --commit "$GITHUB_SHA" --limit 1 --json databaseId --jq '.[].databaseId')
+          if [ -z "$run" ]; then
+            echo "::error::The tests have not run on this commit. Tag the newest commit of a push to main."
+            exit 1
+          fi
+          until [ "$(gh run view "$run" --json status --jq .status)" = completed ]; do
+            sleep 20
+          done
+          if [ "$(gh run view "$run" --json conclusion --jq .conclusion)" != success ]; then
+            echo "::error::The tests did not pass on this commit. Run them again, and then this."
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Stocrates-unsigned
+          path: unsigned
+      - name: The certificate and the key
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEY: ${{ secrets.APPLE_API_KEY }}
+        run: sh scripts/release/certificate.sh
+      - name: Sign both and have Apple check them
+        env:
+          NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: sh scripts/sign.sh unsigned/Stocrates.dmg Stocrates.dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Stocrates
+          path: Stocrates.dmg
+          if-no-files-found: error
+          overwrite: true
+
+  try:
+    needs: sign
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Stocrates
+      - name: Open the signed ones too
+        run: sh scripts/release/try.sh Stocrates.dmg pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures-signed
+          path: pictures
+          overwrite: true
+
+  # What the tag says is new becomes the text of the release.
+  publish:
+    needs: try
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Stocrates
+      - name: Publish it
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --quiet --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" Stocrates.dmg --verify-tag \
+            --title "Stocrates ${GITHUB_REF_NAME#v}" --notes-from-tag
